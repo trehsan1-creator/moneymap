@@ -52,7 +52,7 @@ The repository contains matching migration files for these changes. Older histor
 
 ## Agentic MVP
 - Active agent identity: `muse.ai`, workspace-scoped, `access_mode=intake`.
-- MCP Edge Function: `moneymap-mcp`, status ACTIVE, deployed version 5.
+- MCP Edge Function: `moneymap-mcp`, status ACTIVE, deployed version 6.
 - Endpoint: `https://vybnumkdodmxzyeugbuz.supabase.co/functions/v1/moneymap-mcp`
 - Protocol: stateless Streamable HTTP, revision `2026-07-28`.
 - Authentication: dedicated bearer API key; only SHA-256 token hashes are stored in `public.agent_credentials`.
