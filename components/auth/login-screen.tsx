@@ -6,10 +6,19 @@ export function LoginScreen(){
   const supabase=createClient();const [mode,setMode]=useState<"login"|"signup">("login");const [email,setEmail]=useState("");const [password,setPassword]=useState("");
   const [busy,setBusy]=useState(false);const [message,setMessage]=useState("");const [error,setError]=useState("");
   async function submit(event:React.FormEvent){event.preventDefault();setBusy(true);setMessage("");setError("");
-    try{if(mode==="signup"){const {data,error:authError}=await supabase.auth.signUp({email:email.trim(),password});if(authError)throw authError;
-      if(data.session)setMessage("حساب ساخته شد. مرحله بعد، راه‌اندازی فضای کاری است.");else{setMessage("حساب ساخته شد. اگر تأیید ایمیل فعال باشد، لینک ارسال‌شده را باز کن و سپس وارد شو.");setMode("login");}
-    }else{const {error:authError}=await supabase.auth.signInWithPassword({email:email.trim(),password});if(authError)throw authError;}}
-    catch(e:any){setError(e?.message||"ورود انجام نشد. دوباره تلاش کن.");}finally{setBusy(false);}}
+    try{
+      if(mode==="signup"){
+        const {data,error:authError}=await supabase.auth.signUp({email:email.trim(),password,options:{emailRedirectTo:window.location.origin}});
+        if(authError)throw authError;
+        if(data.session)setMessage("حساب ساخته شد. مرحله بعد، راه‌اندازی فضای کاری است.");
+        else{setMessage("حساب ساخته شد. اگر تأیید ایمیل فعال باشد، لینک ارسال‌شده را باز کن و سپس وارد شو.");setMode("login");}
+      }else{
+        const {error:authError}=await supabase.auth.signInWithPassword({email:email.trim(),password});
+        if(authError)throw authError;
+      }
+    }catch(e:any){setError(e?.message||"ورود انجام نشد. دوباره تلاش کن.");}
+    finally{setBusy(false);}
+  }
   return <main className="auth-page"><section className="auth-card">
     <div className="auth-brand"><div className="brand-mark"><Network size={22}/></div><div><div className="brand-name">MoneyMap</div><div className="brand-subtitle">شبکه تجاری ایران و افغانستان</div></div></div>
     <h1 className="auth-title">{mode==="login"?"ورود به فضای کاری":"ساخت حساب کاربری"}</h1>
