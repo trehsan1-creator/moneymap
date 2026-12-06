@@ -1,0 +1,2 @@
+[functions.moneymap-mcp]
+verify_jwt = false

@@ -6,6 +6,7 @@ import {createClient} from "@/lib/supabase/client";
 import {WORKSPACE_ID,RELATIONSHIP_LABELS} from "@/lib/constants";
 import {countryName,formatDate} from "@/lib/format";
 import {LoadingState,PageHeader,Pill} from "@/components/ui";
+import {EntityResearchFields} from "@/components/entity-research-fields";
 const FACT_TITLES:Record<string,string>={
  amin_professional_legal_role:"حرفه حقوقی",amin_chamber_role:"سمت در اتاق بازرگانی",amin_legal_commercial_institute:"مؤسسه حقوقی و بازرگانی",
  amin_estimated_afghan_trader_network:"برآورد اندازه شبکه تجار افغانستانی",amin_reported_board_relationship:"ارتباط کاری با هیئت‌مدیره",
@@ -23,6 +24,8 @@ function displayValue(value:any):string{
  if(typeof value==="object")return Object.entries(value).map(([k,v])=>(FIELD_LABELS[k]||k)+": "+displayValue(v)).join(" · ");
  return String(value);
 }
+const VERIFICATION_LABELS:Record<string,string>={verified:"تأییدشده",partially_verified:"نیمه‌تأییدشده",disputed:"مورد اختلاف",rejected:"ردشده",archived:"بایگانی‌شده",unverified:"نیازمند راستی‌آزمایی"};
+function verificationTone(status:string):"green"|"blue"|"amber"|"red"{if(status==="verified")return "green";if(status==="partially_verified")return "blue";if(status==="disputed"||status==="rejected")return "red";return "amber";}
 export function EntityDetail({entityId}:{entityId:string}){
  const supabase=createClient();const [data,setData]=useState<any>(null);const [loading,setLoading]=useState(true);const [error,setError]=useState("");
  useEffect(()=>{let active=true;async function load(){
@@ -61,9 +64,10 @@ export function EntityDetail({entityId}:{entityId:string}){
  const {entity,person,organization,facts,relations,sectorLinks,classLinks,locations,others,sectors,classifications,sources}=data;
  const otherMap=new Map(others.map((x:any)=>[x.id,x])),sectorMap=new Map(sectors.map((x:any)=>[x.id,x])),classMap=new Map(classifications.map((x:any)=>[x.id,x])),sourceMap=new Map(sources.map((x:any)=>[x.id,x]));
  const isPerson=entity.entity_type==="person";
+ const visibleFacts=facts.filter((f:any)=>f.fact_key!=="partner_profile");
  return <>
   <PageHeader eyebrow="پرونده شبکه تجاری" title={entity.display_name} description={isPerson?(person?.professional_title||"پروفایل شخص"):(organization?.organization_type==="chamber"?"اتاق بازرگانی":"پروفایل سازمان")} actions={<Link href="/entities" className="btn btn-secondary"><ArrowRight size={15}/>بازگشت به دایرکتوری</Link>}/>
-  <div className="notice notice-warning" style={{marginBottom:16}}><ShieldAlert size={16} style={{verticalAlign:"middle",marginLeft:6}}/>اطلاعات اولیه این پرونده از گفته‌های مالک پروژه ثبت شده و هنوز تأیید مستقل نشده است. وضعیت هر گزاره را جداگانه بررسی کن.</div>
+  <div className="notice notice-warning" style={{marginBottom:16}}><ShieldAlert size={16} style={{verticalAlign:"middle",marginLeft:6}}/>منشأ و وضعیت اعتبار هر گزاره جداگانه نمایش داده می‌شود. اطلاعات ساختاریافته نیز همراه با منبع و وضعیت راستی‌آزمایی قابل مدیریت است.</div>
   <div className="content-grid">
    <section className="section-card">
     <div className="section-head"><div><h2 className="section-title">مشخصات پایه</h2><p className="section-subtitle">اطلاعات ثبت‌شده در دایرکتوری</p></div><span className="entity-avatar">{isPerson?<UserRound size={20}/>:<Building2 size={20}/>}</span></div>
@@ -71,7 +75,7 @@ export function EntityDetail({entityId}:{entityId:string}){
      {isPerson?<><div className="insight-row"><span className="insight-dot"/><div><strong>عنوان حرفه‌ای</strong><p>{person?.professional_title||"ثبت نشده"}</p></div></div>{person?.business_bio?<div className="insight-row"><span className="insight-dot"/><div><strong>معرفی تجاری</strong><p>{person.business_bio}</p></div></div>:null}</>:<>
       <div className="insight-row"><span className="insight-dot"/><div><strong>نوع سازمان</strong><p>{organization?.organization_type==="chamber"?"اتاق بازرگانی":organization?.organization_type||"ثبت نشده"}</p></div></div>
       <div className="insight-row"><span className="insight-dot"/><div><strong>نام تجاری</strong><p>{organization?.trading_name||"ثبت نشده"}</p></div></div>
-      {organization?.website?<div className="insight-row"><span className="insight-dot"/><div><strong>پیوند معرفی‌شده</strong><p><a href={organization.website} target="_blank" rel="noreferrer" className="text-link" dir="ltr">iaccim.com/team <ExternalLink size={12}/></a></p></div></div>:null}
+      {organization?.website?<div className="insight-row"><span className="insight-dot"/><div><strong>پیوند معرفی‌شده</strong><p><a href={organization.website} target="_blank" rel="noreferrer" className="text-link" dir="ltr">{organization.website.replace(/^https?:\/\//,"").replace(/\/$/,"")} <ExternalLink size={12}/></a></p></div></div>:null}
       {organization?.description?<div className="insight-row"><span className="insight-dot"/><div><strong>توضیح</strong><p>{organization.description}</p></div></div>:null}
      </>}
      <div className="insight-row"><span className="insight-dot"/><div><strong>تاریخ ثبت</strong><p>{formatDate(entity.created_at)}</p></div></div>
@@ -86,6 +90,7 @@ export function EntityDetail({entityId}:{entityId:string}){
     </div>
    </section>
   </div>
+  <EntityResearchFields entityId={entityId}/>
   <div className="content-grid" style={{marginTop:16}}>
    <section className="section-card">
     <div className="section-head"><div><h2 className="section-title">روابط در شبکه</h2><p className="section-subtitle">{relations.length.toLocaleString("fa-IR")} ارتباط ثبت‌شده</p></div><Network size={18} color="#167c72"/></div>
@@ -97,9 +102,9 @@ export function EntityDetail({entityId}:{entityId:string}){
    </section>
   </div>
   <section className="section-card" style={{marginTop:16}}>
-   <div className="section-head"><div><h2 className="section-title">اطلاعات و شواهد ثبت‌شده</h2><p className="section-subtitle">{facts.length.toLocaleString("fa-IR")} گزاره با منشأ اطلاعات و وضعیت بررسی</p></div><FileText size={18} color="#167c72"/></div>
-   {facts.length?<div className="insight-list">{facts.map((f:any)=>{const src:any=sourceMap.get(f.source_id);return <div className="fact-card" key={f.id}>
-    <div className="fact-head"><strong>{FACT_TITLES[f.fact_key]||f.fact_key}</strong><div style={{display:"flex",gap:6,flexWrap:"wrap"}}><Pill tone="amber">تأییدنشده</Pill>{f.visibility==="confidential"?<Pill tone="red">محرمانه</Pill>:null}</div></div>
+   <div className="section-head"><div><h2 className="section-title">اطلاعات و شواهد ثبت‌شده</h2><p className="section-subtitle">{visibleFacts.length.toLocaleString("fa-IR")} گزاره با منشأ اطلاعات و وضعیت بررسی</p></div><FileText size={18} color="#167c72"/></div>
+   {visibleFacts.length?<div className="insight-list">{visibleFacts.map((f:any)=>{const src:any=sourceMap.get(f.source_id);return <div className="fact-card" key={f.id}>
+    <div className="fact-head"><strong>{FACT_TITLES[f.fact_key]||f.fact_key}</strong><div style={{display:"flex",gap:6,flexWrap:"wrap"}}><Pill tone={verificationTone(f.verification_status)}>{VERIFICATION_LABELS[f.verification_status]||f.verification_status}</Pill>{f.visibility==="confidential"||f.visibility==="restricted"?<Pill tone="red">{f.visibility==="restricted"?"محدود":"محرمانه"}</Pill>:null}</div></div>
     <p className="fact-value">{displayValue(f.value_json)}</p>
     {f.notes?<p className="fact-note">{f.notes}</p>:null}
     {src?<div className="fact-source"><span>منبع: {src.title}</span>{src.url?<a href={src.url} target="_blank" rel="noreferrer">مشاهده منبع <ExternalLink size={12}/></a>:null}</div>:null}
