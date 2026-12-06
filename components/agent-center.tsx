@@ -9,7 +9,7 @@ import {LoadingState,PageHeader,Pill} from "@/components/ui";
 
 type AgentRow={id:string;agent_key:string;display_name:string;status:string;access_mode:string;allowed_scopes:string[]};
 type RunRow={id:string;task_type:string;status:string;input_summary:string;output_summary:string|null;error_summary:string|null;created_at:string;requested_channel:string;requester_label:string|null};
-type ActionRow={id:string;action_type:string;approval_status:string;proposed_payload:any;target_entity_id:string;agent_run_id:string|null;created_at:string;rejection_reason:string|null};
+type ActionRow={id:string;action_type:string;approval_status:string;proposed_payload:any;target_entity_id:string|null;agent_run_id:string|null;created_at:string;rejection_reason:string|null};
 type LogRow={id:number;tool_name:string;status:string;latency_ms:number;created_at:string;error_message:string|null};
 
 const taskOptions=[
@@ -23,8 +23,10 @@ const taskOptions=[
 const taskLabels:Record<string,string>={research_company:"تحقیق شرکت",research_person:"تحقیق شخص",research_sector:"تحلیل حوزه",market_scan:"پویش بازار",profile_enrichment:"تکمیل پرونده",other:"تسک عمومی"};
 const runLabels:Record<string,string>={queued:"در صف اجرا",running:"در حال اجرا",succeeded:"تکمیل‌شده",failed:"ناموفق",cancelled:"لغوشده"};
 function runTone(status:string):"green"|"blue"|"amber"|"red"{if(status==="succeeded")return "green";if(status==="running")return "blue";if(status==="failed")return "red";return "amber";}
-const actionLabels:Record<string,string>={add_key_person:"افزودن فرد کلیدی",add_ecosystem_role:"افزودن نقش اکوسیستم",link_source:"اتصال ارجاع به منبع",add_entity_fact:"افزودن گزاره"};
+const actionLabels:Record<string,string>={create_entity:"ایجاد پرونده جدید",add_key_person:"افزودن فرد کلیدی",add_ecosystem_role:"افزودن نقش اکوسیستم",link_source:"اتصال ارجاع به منبع",add_entity_fact:"افزودن گزاره"};
 
+const payloadLabels:Record<string,string>={entity_type:"نوع پرونده",display_name:"نام",organization_type:"نوع سازمان",legal_name:"نام ثبتی",trading_name:"نام تجاری",website:"وب‌سایت",description:"توضیحات",first_name:"نام",last_name:"نام خانوادگی",professional_title:"عنوان حرفه‌ای",person_name:"فرد کلیدی",role_title:"سمت",role_category:"دسته نقش",role_description:"شرح نقش",fact_key:"کلید داده",value_json:"مقدار داده",citation_number:"شماره ارجاع",source_id:"شناسه منبع",notes:"یادداشت",context:"زمینه ارجاع"};
+function payloadValue(value:any){if(value==null)return "—";if(typeof value==="object")return JSON.stringify(value);return String(value);}
 export function AgentCenter(){
  const supabase=useMemo(()=>createClient(),[]);
  const {user,membership}=useAuth();
@@ -53,7 +55,7 @@ export function AgentCenter(){
    const failed=[agentRes,runsRes,actionsRes,logsRes].find((x:any)=>x.error);
    if(failed?.error)throw failed.error;
    const nextActions=(actionsRes.data||[]) as ActionRow[];
-   const entityIds=[...new Set(nextActions.map((x)=>x.target_entity_id).filter(Boolean))];
+   const entityIds=[...new Set(nextActions.map((x)=>x.target_entity_id).filter((x):x is string=>Boolean(x)))];
    const entityRes=entityIds.length
     ? await (supabase as any).from("entities").select("id,display_name").eq("workspace_id",WORKSPACE_ID).in("id",entityIds)
     : {data:[],error:null};
@@ -68,6 +70,7 @@ export function AgentCenter(){
  useEffect(()=>{void refresh();},[refresh]);
 
  const canManage=["owner","admin"].includes(membership?.role||"");
+ const canCreate=["owner","admin","editor"].includes(membership?.role||"");
  const pendingCount=actions.length;
  const queuedCount=runs.filter((x)=>x.status==="queued").length;
  const runningCount=runs.filter((x)=>x.status==="running").length;
@@ -123,13 +126,13 @@ export function AgentCenter(){
     <div className="section-head"><div><h2 className="section-title">تعریف تسک برای Muse</h2><p className="section-subtitle">پژوهش شرکت، بررسی شخص، تحلیل حوزه یا تکمیل پرونده</p></div><Bot size={19} color="#167c72"/></div>
     {!agent?<div className="notice notice-warning">هویت Muse در فضای کاری فعال نیست؛ ابتدا اتصال Agent را پیکربندی کن.</div>:<>
      <div className="agent-identity"><div className="agent-identity-icon"><Bot size={20}/></div><div><strong>{agent.display_name}</strong><span>دسترسی محدود به فضای کاری · {agent.allowed_scopes.length.toLocaleString("fa-IR")} مجوز</span></div><Pill tone="green">ثبت‌شده</Pill></div>
-     <div className="notice notice-warning" style={{marginTop:12}}>در حال حاضر هویت و درگاه MCP آماده‌اند؛ اتصال اجرایی Muse هنوز باید در سمت Agent تنظیم شود. تا آن زمان تسک‌ها در صف می‌مانند.</div>
-     <form className="agent-task-form" onSubmit={createTask}>
+     <div className="notice notice-warning" style={{marginTop:12}}>درگاه MCP و هویت Muse فعال‌اند؛ برای اجرای تسک‌ها باید Worker سمت Muse به درگاه متصل باشد.</div>
+     {canCreate?<form className="agent-task-form" onSubmit={createTask}>
       <div className="field"><label className="field-label">نوع تسک</label><select className="field-select" value={taskType} onChange={(e)=>setTaskType(e.target.value)}>{taskOptions.map((x)=><option key={x.value} value={x.value}>{x.label}</option>)}</select></div>
       <div className="field"><label className="field-label">عنوان و هدف تسک</label><input className="field-input" value={summary} onChange={(e)=>setSummary(e.target.value)} placeholder="مثلاً بررسی شرکت‌های فعال در حوزه سنگ‌آهن افغانستان" required/></div>
       <div className="field"><label className="field-label">دستورالعمل تکمیلی (اختیاری)</label><textarea className="field-textarea" rows={4} value={instructions} onChange={(e)=>setInstructions(e.target.value)} placeholder="منابع معتبر را بررسی کن، اطلاعات را با ارجاع ثبت کن و موارد تأییدنشده را مشخص کن..."/></div>
       <button className="btn btn-primary" type="submit" disabled={saving||!summary.trim()}><Plus size={15}/>ثبت تسک در صف Muse</button>
-     </form>
+     </form>:<div className="notice notice-warning" style={{marginTop:14}}>برای تعریف تسک، نقش ویرایشگر، مدیر یا مالک لازم است.</div>}
     </>}
    </section>
    <section className="section-card">
@@ -149,7 +152,7 @@ export function AgentCenter(){
    <section className="section-card">
     <div className="section-head"><div><h2 className="section-title">صف اجرا و تاریخچه تسک‌ها</h2><p className="section-subtitle">{runs.length.toLocaleString("fa-IR")} اجرای اخیر</p></div><Clock3 size={18} color="#167c72"/></div>
     {runs.length?<div className="agent-run-list">{runs.map((run)=><div className="agent-run-row" key={run.id}>
-     <div className="agent-run-main"><strong>{taskLabels[run.task_type]||run.task_type}</strong><span>{run.input_summary}</span><small>{formatDate(run.created_at)} · {run.requester_label||run.requested_channel}</small>{run.output_summary?<p>{run.output_summary}</p>:null}{run.error_summary?<p className="agent-error-text">{run.error_summary}</p>:null}</div>
+     <div className="agent-run-main"><strong>{taskLabels[run.task_type]||run.task_type}</strong><span>{run.input_summary}</span><small>{formatDate(run.created_at)} · {run.requested_channel==="telegram"?"تلگرام":run.requested_channel==="panel"?"پنل":run.requested_channel} · {run.requester_label||"درخواست‌کننده نامشخص"}</small>{run.output_summary?<p>{run.output_summary}</p>:null}{run.error_summary?<p className="agent-error-text">{run.error_summary}</p>:null}</div>
      <Pill tone={runTone(run.status)}>{runLabels[run.status]||run.status}</Pill>
     </div>)}</div>:<div className="empty-state"><div className="empty-icon"><Bot size={22}/></div><h3>هنوز تسکی ثبت نشده</h3><p>اولین مأموریت پژوهشی را از فرم بالا تعریف کن.</p></div>}
    </section>
@@ -157,8 +160,8 @@ export function AgentCenter(){
     <div className="section-head"><div><h2 className="section-title">پیشنهادهای نیازمند تأیید</h2><p className="section-subtitle">عامل هیچ تغییری را بدون اجازه اعمال نمی‌کند</p></div><ShieldCheck size={18} color="#167c72"/></div>
     {actions.length?<div className="agent-action-list">{actions.map((action)=><div className="agent-action-card" key={action.id}>
      <div className="agent-action-top"><strong>{actionLabels[action.action_type]||action.action_type}</strong><Pill tone="amber">در انتظار تأیید</Pill></div>
-     <p className="agent-action-entity">{entityNames[action.target_entity_id]||"پرونده هدف"}</p>
-     <pre>{JSON.stringify(action.proposed_payload,null,2)}</pre>
+     <p className="agent-action-entity">{action.target_entity_id?(entityNames[action.target_entity_id]||"پرونده هدف"):"پرونده جدید"}</p>
+     <div className="agent-action-payload">{Object.entries(action.proposed_payload||{}).map(([key,value])=><div key={key}><span>{payloadLabels[key]||key}</span><strong>{payloadValue(value)}</strong></div>)}</div>
      {canManage?<div className="agent-action-buttons"><button className="btn btn-primary" disabled={saving} onClick={()=>void decideAction(action,"approved")}><CheckCircle2 size={14}/>تأیید</button><button className="btn btn-danger" disabled={saving} onClick={()=>void decideAction(action,"rejected")}><XCircle size={14}/>رد پیشنهاد</button></div>:<p className="agent-footnote">برای تصمیم‌گیری به نقش مالک یا مدیر نیاز است.</p>}
     </div>)}</div>:<div className="empty-state"><div className="empty-icon"><ShieldCheck size={22}/></div><h3>پیشنهاد معلقی وجود ندارد</h3><p>هر زمان Muse پیشنهادی ثبت کند، قبل از اعمال اینجا نمایش داده می‌شود.</p></div>}
    </section>
