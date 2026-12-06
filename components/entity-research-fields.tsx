@@ -4,12 +4,14 @@ import {BookOpen,Check,Edit3,Plus,Trash2,Users,Network,X} from "lucide-react";
 import {createClient} from "@/lib/supabase/client";
 import {WORKSPACE_ID} from "@/lib/constants";
 import {Pill} from "@/components/ui";
+import {useAuth} from "@/components/auth/auth-provider";
 
 type SourceRow={id:string;title:string;publisher?:string|null;url?:string|null;access_level?:string};
 type PersonRow={id:string;person_name:string;role_title:string|null;source_id:string|null;verification_status:string;confidence:number|null;sort_order:number};
 type RoleRow={id:string;role_category:string|null;role_description:string;source_id:string|null;verification_status:string;confidence:number|null;sort_order:number};
 type CitationRow={id:string;citation_number:number;source_id:string;context:string|null};
 
+const statusOptions=[{value:"unverified",label:"نیازمند راستی‌آزمایی"},{value:"partially_verified",label:"نیمه‌تأییدشده"},{value:"verified",label:"تأییدشده"},{value:"disputed",label:"مورد اختلاف"},{value:"rejected",label:"ردشده"},{value:"archived",label:"بایگانی‌شده"}];
 const statusLabel:Record<string,string>={
  verified:"تأییدشده",partially_verified:"نیمه‌تأییدشده",disputed:"مورد اختلاف",
  rejected:"ردشده",archived:"بایگانی‌شده",unverified:"نیازمند راستی‌آزمایی"
@@ -25,6 +27,8 @@ function latinDigits(value:string){return value.replace(/[۰-۹]/g,(d)=>String("
 
 export function EntityResearchFields({entityId}:{entityId:string}){
  const supabase=useMemo(()=>createClient(),[]);
+ const {membership}=useAuth();
+ const canDelete=["owner","admin"].includes(membership?.role||"");
  const [people,setPeople]=useState<PersonRow[]>([]);
  const [roles,setRoles]=useState<RoleRow[]>([]);
  const [citations,setCitations]=useState<CitationRow[]>([]);
@@ -36,8 +40,8 @@ export function EntityResearchFields({entityId}:{entityId:string}){
  const [personDraft,setPersonDraft]=useState({name:"",role:"",source_id:""});
  const [roleDraft,setRoleDraft]=useState({description:"",category:"",source_id:""});
  const [citationDraft,setCitationDraft]=useState({number:"",source_id:""});
- const [editingPerson,setEditingPerson]=useState<{id:string;name:string;role:string;source_id:string}|null>(null);
- const [editingRole,setEditingRole]=useState<{id:string;description:string;category:string;source_id:string}|null>(null);
+ const [editingPerson,setEditingPerson]=useState<{id:string;name:string;role:string;source_id:string;status:string;confidence:string}|null>(null);
+ const [editingRole,setEditingRole]=useState<{id:string;description:string;category:string;source_id:string;status:string;confidence:string}|null>(null);
 
  const refresh=useCallback(async()=>{
   setLoading(true);setError("");
@@ -76,11 +80,13 @@ export function EntityResearchFields({entityId}:{entityId:string}){
 
  async function updatePerson(event:React.FormEvent){
   event.preventDefault();if(!editingPerson?.name.trim())return;
+  if(editingPerson.status==="verified"&&!editingPerson.source_id){setError("برای تأیید فرد، ابتدا منبع معتبر را متصل کن.");return;}
   setSaving(true);setError("");setNotice("");
   try{
    const {error:updateError}=await (supabase as any).from("entity_key_people").update({
     person_name:editingPerson.name.trim(),role_title:editingPerson.role.trim()||null,
-    source_id:editingPerson.source_id||null,updated_at:new Date().toISOString()
+    source_id:editingPerson.source_id||null,verification_status:editingPerson.status,
+    confidence:editingPerson.confidence===""?null:Number(editingPerson.confidence),updated_at:new Date().toISOString()
    }).eq("workspace_id",WORKSPACE_ID).eq("entity_id",entityId).eq("id",editingPerson.id);
    if(updateError)throw updateError;
    setEditingPerson(null);setNotice("اطلاعات فرد کلیدی به‌روزرسانی شد.");await refresh();
@@ -112,11 +118,13 @@ export function EntityResearchFields({entityId}:{entityId:string}){
 
  async function updateRole(event:React.FormEvent){
   event.preventDefault();if(!editingRole?.description.trim())return;
+  if(editingRole.status==="verified"&&!editingRole.source_id){setError("برای تأیید نقش، ابتدا منبع معتبر را متصل کن.");return;}
   setSaving(true);setError("");setNotice("");
   try{
    const {error:updateError}=await (supabase as any).from("entity_ecosystem_roles").update({
     role_category:editingRole.category.trim()||null,role_description:editingRole.description.trim(),
-    source_id:editingRole.source_id||null,updated_at:new Date().toISOString()
+    source_id:editingRole.source_id||null,verification_status:editingRole.status,
+    confidence:editingRole.confidence===""?null:Number(editingRole.confidence),updated_at:new Date().toISOString()
    }).eq("workspace_id",WORKSPACE_ID).eq("entity_id",entityId).eq("id",editingRole.id);
    if(updateError)throw updateError;
    setEditingRole(null);setNotice("نقش اکوسیستم به‌روزرسانی شد.");await refresh();
@@ -171,11 +179,13 @@ export function EntityResearchFields({entityId}:{entityId:string}){
       <input className="field-input" value={editingPerson.name} onChange={(e)=>setEditingPerson({...editingPerson,name:e.target.value})} placeholder="نام شخص" required/>
       <input className="field-input" value={editingPerson.role} onChange={(e)=>setEditingPerson({...editingPerson,role:e.target.value})} placeholder="سمت یا عنوان"/>
       <select className="field-select" value={editingPerson.source_id} onChange={(e)=>setEditingPerson({...editingPerson,source_id:e.target.value})}><option value="">بدون منبع</option>{sources.map((s)=><option key={s.id} value={s.id}>{s.title}</option>)}</select>
+      <select className="field-select" value={editingPerson.status} onChange={(e)=>setEditingPerson({...editingPerson,status:e.target.value})}>{statusOptions.map((x)=><option key={x.value} value={x.value}>{x.label}</option>)}</select>
+      <input className="field-input" type="number" min="0" max="1" step="0.05" value={editingPerson.confidence} onChange={(e)=>setEditingPerson({...editingPerson,confidence:e.target.value})} placeholder="میزان اطمینان (۰ تا ۱)"/>
       <div className="structured-actions"><button className="btn btn-primary" type="submit" disabled={saving}><Check size={14}/>ذخیره</button><button className="btn btn-secondary" type="button" onClick={()=>setEditingPerson(null)}><X size={14}/>انصراف</button></div>
      </form>:
      <div className="structured-data-row" key={p.id}>
       <div className="structured-row-main"><strong>{p.person_name}</strong>{p.role_title?<span>{p.role_title}</span>:null}<small>{sourceTitle(p.source_id)}</small><Pill tone={statusTone(p.verification_status)}>{statusLabel[p.verification_status]||p.verification_status}</Pill></div>
-      <div className="structured-row-actions"><button className="icon-button" title="ویرایش" onClick={()=>setEditingPerson({id:p.id,name:p.person_name,role:p.role_title||"",source_id:p.source_id||""})}><Edit3 size={14}/></button><button className="icon-button" title="حذف" disabled={saving} onClick={()=>void removePerson(p.id)}><Trash2 size={14}/></button></div>
+      <div className="structured-row-actions"><button className="icon-button" title="ویرایش" onClick={()=>setEditingPerson({id:p.id,name:p.person_name,role:p.role_title||"",source_id:p.source_id||"",status:p.verification_status,confidence:p.confidence==null?"":String(p.confidence)})}><Edit3 size={14}/></button>{canDelete?<button className="icon-button" title="حذف" disabled={saving} onClick={()=>void removePerson(p.id)}><Trash2 size={14}/></button>:null}</div>
      </div>
     )}</div>:<p className="entity-meta">فرد کلیدی ثبت نشده است.</p>}
     <form className="structured-add-form" onSubmit={savePerson}>
@@ -194,11 +204,13 @@ export function EntityResearchFields({entityId}:{entityId:string}){
       <input className="field-input" value={editingRole.category} onChange={(e)=>setEditingRole({...editingRole,category:e.target.value})} placeholder="دسته نقش (اختیاری)"/>
       <textarea className="field-textarea" rows={3} value={editingRole.description} onChange={(e)=>setEditingRole({...editingRole,description:e.target.value})} placeholder="شرح نقش در اکوسیستم" required/>
       <select className="field-select" value={editingRole.source_id} onChange={(e)=>setEditingRole({...editingRole,source_id:e.target.value})}><option value="">بدون منبع</option>{sources.map((s)=><option key={s.id} value={s.id}>{s.title}</option>)}</select>
+      <select className="field-select" value={editingRole.status} onChange={(e)=>setEditingRole({...editingRole,status:e.target.value})}>{statusOptions.map((x)=><option key={x.value} value={x.value}>{x.label}</option>)}</select>
+      <input className="field-input" type="number" min="0" max="1" step="0.05" value={editingRole.confidence} onChange={(e)=>setEditingRole({...editingRole,confidence:e.target.value})} placeholder="میزان اطمینان (۰ تا ۱)"/>
       <div className="structured-actions"><button className="btn btn-primary" type="submit" disabled={saving}><Check size={14}/>ذخیره</button><button className="btn btn-secondary" type="button" onClick={()=>setEditingRole(null)}><X size={14}/>انصراف</button></div>
      </form>:
      <div className="structured-data-row" key={r.id}>
       <div className="structured-row-main"><strong>{r.role_category||"نقش تجاری"}</strong><span>{r.role_description}</span><small>{sourceTitle(r.source_id)}</small><Pill tone={statusTone(r.verification_status)}>{statusLabel[r.verification_status]||r.verification_status}</Pill></div>
-      <div className="structured-row-actions"><button className="icon-button" title="ویرایش" onClick={()=>setEditingRole({id:r.id,category:r.role_category||"",description:r.role_description,source_id:r.source_id||""})}><Edit3 size={14}/></button><button className="icon-button" title="حذف" disabled={saving} onClick={()=>void removeRole(r.id)}><Trash2 size={14}/></button></div>
+      <div className="structured-row-actions"><button className="icon-button" title="ویرایش" onClick={()=>setEditingRole({id:r.id,category:r.role_category||"",description:r.role_description,source_id:r.source_id||"",status:r.verification_status,confidence:r.confidence==null?"":String(r.confidence)})}><Edit3 size={14}/></button>{canDelete?<button className="icon-button" title="حذف" disabled={saving} onClick={()=>void removeRole(r.id)}><Trash2 size={14}/></button>:null}</div>
      </div>
     )}</div>:<p className="entity-meta">نقشی ثبت نشده است.</p>}
     <form className="structured-add-form" onSubmit={saveRole}>
@@ -214,7 +226,7 @@ export function EntityResearchFields({entityId}:{entityId:string}){
     <div className="structured-field-heading"><BookOpen size={17}/><div><strong>ارجاعات پژوهشی</strong><span>{faDigits(citations.length)} ارجاع</span></div></div>
     {citations.length?<div className="structured-row-list">{citations.map((c)=><div className="structured-data-row" key={c.id}>
      <div className="structured-row-main"><strong className="citation-number">[ {faDigits(c.citation_number)} ]</strong><span>{sourceTitle(c.source_id)}</span><small>{sourceMap.get(c.source_id)?.publisher||"مشخصات ناشر ثبت نشده"}</small></div>
-     <div className="structured-row-actions">{sourceMap.get(c.source_id)?.url?<a className="icon-button" href={sourceMap.get(c.source_id)?.url||"#"} target="_blank" rel="noreferrer" title="مشاهده منبع"><BookOpen size={14}/></a>:null}<button className="icon-button" title="حذف ارجاع" disabled={saving} onClick={()=>void removeCitation(c.id)}><Trash2 size={14}/></button></div>
+     <div className="structured-row-actions">{sourceMap.get(c.source_id)?.url?<a className="icon-button" href={sourceMap.get(c.source_id)?.url||"#"} target="_blank" rel="noreferrer" title="مشاهده منبع"><BookOpen size={14}/></a>:null}{canDelete?<button className="icon-button" title="حذف ارجاع" disabled={saving} onClick={()=>void removeCitation(c.id)}><Trash2 size={14}/></button>:null}</div>
     </div>)}</div>:<p className="entity-meta">ارجاع مستقلی ثبت نشده است.</p>}
     <form className="structured-add-form" onSubmit={saveCitation}>
      <label className="field-label">افزودن شماره ارجاع</label>
