@@ -65,7 +65,8 @@ export function EntityDetail({entityId}:{entityId:string}){
  const isPerson=entity.entity_type==="person";
  const partnerProfileFact=facts.find((f:any)=>f.fact_key==="partner_profile")||null;
  const otherFacts=facts.filter((f:any)=>f.fact_key!=="partner_profile");
- const canEditPartnerProfile=membership?.status==="active"&&["owner","admin","editor"].includes(membership.role);
+ const partnerVisibility=partnerProfileFact?.visibility??"internal";
+ const canEditPartnerProfile=membership?.status==="active"&&(["owner","admin"].includes(membership.role)||(membership.role==="editor"&&!["confidential","restricted"].includes(partnerVisibility))||(membership.role==="reviewer"&&partnerVisibility==="confidential"));
  return <>
   <PageHeader eyebrow="پرونده شبکه تجاری" title={entity.display_name} description={isPerson?(person?.professional_title||"پروفایل شخص"):(organization?.organization_type==="chamber"?"اتاق بازرگانی":"پروفایل سازمان")} actions={<Link href="/entities" className="btn btn-secondary"><ArrowRight size={15}/>بازگشت به دایرکتوری</Link>}/>
   <div className="notice notice-warning" style={{marginBottom:16}}><ShieldAlert size={16} style={{verticalAlign:"middle",marginLeft:6}}/>اطلاعات اولیه این پرونده از گفته‌های مالک پروژه ثبت شده و هنوز تأیید مستقل نشده است. وضعیت هر گزاره را جداگانه بررسی کن.</div>
