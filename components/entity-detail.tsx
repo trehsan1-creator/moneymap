@@ -24,7 +24,9 @@ function displayValue(value:any):string{
  if(typeof value==="object")return Object.entries(value).map(([k,v])=>(FIELD_LABELS[k]||k)+": "+displayValue(v)).join(" · ");
  return String(value);
 }
-const VERIFICATION_LABELS:Record<string,string>={verified:"تأییدشده",partially_verified:"نیمه‌تأییدشده",disputed:"مورد اختلاف",rejected:"ردشده",archived:"بایگانی‌شده",unverified:"نیازمند راستی‌آزمایی"};\nfunction verificationTone(status:string):"green"|"blue"|"amber"|"red"{if(status==="verified")return "green";if(status==="partially_verified")return "blue";if(status==="disputed"||status==="rejected")return "red";return "amber";}\nexport function EntityDetail({entityId}:{entityId:string}){
+const VERIFICATION_LABELS:Record<string,string>={verified:"تأییدشده",partially_verified:"نیمه‌تأییدشده",disputed:"مورد اختلاف",rejected:"ردشده",archived:"بایگانی‌شده",unverified:"نیازمند راستی‌آزمایی"};
+function verificationTone(status:string):"green"|"blue"|"amber"|"red"{if(status==="verified")return "green";if(status==="partially_verified")return "blue";if(status==="disputed"||status==="rejected")return "red";return "amber";}
+export function EntityDetail({entityId}:{entityId:string}){
  const supabase=createClient();const [data,setData]=useState<any>(null);const [loading,setLoading]=useState(true);const [error,setError]=useState("");
  useEffect(()=>{let active=true;async function load(){
   const db=supabase as any;
@@ -61,7 +63,8 @@ const VERIFICATION_LABELS:Record<string,string>={verified:"تأییدشده",par
  if(error||!data)return <div className="notice notice-error">{error||"پروفایل در دسترس نیست."}</div>;
  const {entity,person,organization,facts,relations,sectorLinks,classLinks,locations,others,sectors,classifications,sources}=data;
  const otherMap=new Map(others.map((x:any)=>[x.id,x])),sectorMap=new Map(sectors.map((x:any)=>[x.id,x])),classMap=new Map(classifications.map((x:any)=>[x.id,x])),sourceMap=new Map(sources.map((x:any)=>[x.id,x]));
- const isPerson=entity.entity_type==="person";\n const visibleFacts=facts.filter((f:any)=>f.fact_key!=="partner_profile");
+ const isPerson=entity.entity_type==="person";
+ const visibleFacts=facts.filter((f:any)=>f.fact_key!=="partner_profile");
  return <>
   <PageHeader eyebrow="پرونده شبکه تجاری" title={entity.display_name} description={isPerson?(person?.professional_title||"پروفایل شخص"):(organization?.organization_type==="chamber"?"اتاق بازرگانی":"پروفایل سازمان")} actions={<Link href="/entities" className="btn btn-secondary"><ArrowRight size={15}/>بازگشت به دایرکتوری</Link>}/>
   <div className="notice notice-warning" style={{marginBottom:16}}><ShieldAlert size={16} style={{verticalAlign:"middle",marginLeft:6}}/>منشأ و وضعیت اعتبار هر گزاره جداگانه نمایش داده می‌شود. اطلاعات ساختاریافته نیز همراه با منبع و وضعیت راستی‌آزمایی قابل مدیریت است.</div>
@@ -72,7 +75,7 @@ const VERIFICATION_LABELS:Record<string,string>={verified:"تأییدشده",par
      {isPerson?<><div className="insight-row"><span className="insight-dot"/><div><strong>عنوان حرفه‌ای</strong><p>{person?.professional_title||"ثبت نشده"}</p></div></div>{person?.business_bio?<div className="insight-row"><span className="insight-dot"/><div><strong>معرفی تجاری</strong><p>{person.business_bio}</p></div></div>:null}</>:<>
       <div className="insight-row"><span className="insight-dot"/><div><strong>نوع سازمان</strong><p>{organization?.organization_type==="chamber"?"اتاق بازرگانی":organization?.organization_type||"ثبت نشده"}</p></div></div>
       <div className="insight-row"><span className="insight-dot"/><div><strong>نام تجاری</strong><p>{organization?.trading_name||"ثبت نشده"}</p></div></div>
-      {organization?.website?<div className="insight-row"><span className="insight-dot"/><div><strong>پیوند معرفی‌شده</strong><p><a href={organization.website} target="_blank" rel="noreferrer" className="text-link" dir="ltr">{organization.website.replace(/^https?:\\/\\//,"").replace(/\\/$/,"")} <ExternalLink size={12}/></a></p></div></div>:null}
+      {organization?.website?<div className="insight-row"><span className="insight-dot"/><div><strong>پیوند معرفی‌شده</strong><p><a href={organization.website} target="_blank" rel="noreferrer" className="text-link" dir="ltr">{organization.website.replace(/^https?:\/\//,"").replace(/\/$/,"")} <ExternalLink size={12}/></a></p></div></div>:null}
       {organization?.description?<div className="insight-row"><span className="insight-dot"/><div><strong>توضیح</strong><p>{organization.description}</p></div></div>:null}
      </>}
      <div className="insight-row"><span className="insight-dot"/><div><strong>تاریخ ثبت</strong><p>{formatDate(entity.created_at)}</p></div></div>
@@ -87,7 +90,8 @@ const VERIFICATION_LABELS:Record<string,string>={verified:"تأییدشده",par
     </div>
    </section>
   </div>
-  <EntityResearchFields entityId={entityId}/>\n  <div className="content-grid" style={{marginTop:16}}>
+  <EntityResearchFields entityId={entityId}/>
+  <div className="content-grid" style={{marginTop:16}}>
    <section className="section-card">
     <div className="section-head"><div><h2 className="section-title">روابط در شبکه</h2><p className="section-subtitle">{relations.length.toLocaleString("fa-IR")} ارتباط ثبت‌شده</p></div><Network size={18} color="#167c72"/></div>
     {relations.length?<div className="insight-list">{relations.map((r:any)=>{const other:any=otherMap.get(r.source_entity_id===entity.id?r.target_entity_id:r.source_entity_id);return <div className="insight-row" key={r.id}><span className="insight-dot"/><div><strong>{RELATIONSHIP_LABELS[r.relationship_type]||r.relationship_type} {other?.display_name||"عضو شبکه"}</strong>{r.role_title?<p>{r.role_title}</p>:null}{r.notes?<p>{r.notes}</p>:null}<Pill tone={r.verification_status==="verified"?"green":"amber"}>{r.verification_status==="verified"?"تأییدشده":"نیازمند راستی‌آزمایی"}</Pill></div></div>;})}</div>:<p className="entity-meta">رابطه‌ای ثبت نشده است.</p>}
