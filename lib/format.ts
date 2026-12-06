@@ -1,0 +1,5 @@
+export function formatNumber(value: number | null | undefined) { return new Intl.NumberFormat("fa-IR").format(value ?? 0); }
+export function formatDate(value: string | null | undefined) { return value ? new Intl.DateTimeFormat("fa-IR",{dateStyle:"medium"}).format(new Date(value)) : "—"; }
+export function initials(value: string) { return (value || "").trim().split(/\s+/).filter(Boolean).slice(0,2).map((part)=>part[0]).join("") || "م"; }
+export function normalizeText(value: string) { return value.trim().toLocaleLowerCase("fa-IR").replace(/\s+/g," "); }
+export function countryName(code: string | null | undefined) { const map:Record<string,string>={IR:"ایران",AF:"افغانستان",AE:"امارات",TR:"ترکیه",PK:"پاکستان",CN:"چین",OT:"سایر کشورها"}; return map[(code||"").toUpperCase()] || code || "نامشخص"; }

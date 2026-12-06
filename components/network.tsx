@@ -1,0 +1,42 @@
+"use client";
+import {useEffect,useMemo,useState} from "react";
+import {Link2,Network as NetworkIcon,Plus,RefreshCw,Users} from "lucide-react";
+import {createClient} from "@/lib/supabase/client";
+import {WORKSPACE_ID,RELATIONSHIP_LABELS} from "@/lib/constants";
+import {EmptyState,LoadingState,PageHeader,Pill} from "@/components/ui";
+type Node={id:string;display_name:string;entity_type:string};type Edge={id:string;source_entity_id:string;target_entity_id:string;relationship_type:string;role_title?:string;verification_status?:string};
+export function NetworkPage(){
+ const supabase=createClient();const [nodes,setNodes]=useState<Node[]>([]);const [edges,setEdges]=useState<Edge[]>([]);const [loading,setLoading]=useState(true);const [showForm,setShowForm]=useState(false);const [selected,setSelected]=useState<Node|null>(null);
+ const [form,setForm]=useState({source:"",target:"",type:"member_of",title:""});const [error,setError]=useState("");
+ async function load(){setLoading(true);const db=supabase as any;const [a,b]=await Promise.all([
+  db.from("entities").select("id,display_name,entity_type").eq("workspace_id",WORKSPACE_ID).eq("status","active"),
+  db.from("entity_relationships").select("id,source_entity_id,target_entity_id,relationship_type,role_title,verification_status").eq("workspace_id",WORKSPACE_ID).eq("status","active"),
+ ]);setNodes(a.data||[]);setEdges(b.data||[]);setLoading(false);}
+ useEffect(()=>{load().catch(()=>setLoading(false));},[]);
+ const positions=useMemo(()=>{const n=nodes.length,cx=440,cy=270,r=n<=4?125:Math.min(215,115+n*5);return new Map(nodes.map((node,i)=>{const a=(Math.PI*2*i)/Math.max(n,1)-Math.PI/2;return [node.id,{x:cx+Math.cos(a)*r,y:cy+Math.sin(a)*r}];}));},[nodes]);
+ async function addRelationship(event:React.FormEvent){event.preventDefault();setError("");const {error:err}=await (supabase as any).from("entity_relationships").insert({workspace_id:WORKSPACE_ID,source_entity_id:form.source,target_entity_id:form.target,relationship_type:form.type,role_title:form.title||null,status:"active",verification_status:"unverified"});if(err){setError(err.message);return;}setShowForm(false);setForm({source:"",target:"",type:"member_of",title:""});await load();}
+ return <><PageHeader eyebrow="تحلیل شبکه" title="شبکه ارتباطات" description="روابط رسمی و تجاری میان اشخاص و سازمان‌ها را به‌صورت گراف تعاملی ببین." actions={<button className="btn btn-primary" onClick={()=>setShowForm((v)=>!v)}><Plus size={16}/>تعریف ارتباط</button>}/>
+ {showForm?<form className="section-card" onSubmit={addRelationship} style={{marginBottom:16}}><div className="section-head"><div><h2 className="section-title">ارتباط جدید</h2><p className="section-subtitle">رابطه را از مبدأ به مقصد ثبت کن.</p></div></div><div className="field-grid">
+ <div className="field"><label className="field-label">شخص یا سازمان مبدأ</label><select className="field-select" required value={form.source} onChange={(e)=>setForm({...form,source:e.target.value})}><option value="">انتخاب مبدأ</option>{nodes.map((n)=><option key={n.id} value={n.id}>{n.display_name}</option>)}</select></div>
+ <div className="field"><label className="field-label">شخص یا سازمان مقصد</label><select className="field-select" required value={form.target} onChange={(e)=>setForm({...form,target:e.target.value})}><option value="">انتخاب مقصد</option>{nodes.filter((n)=>n.id!==form.source).map((n)=><option key={n.id} value={n.id}>{n.display_name}</option>)}</select></div>
+ <div className="field"><label className="field-label">نوع ارتباط</label><select className="field-select" value={form.type} onChange={(e)=>setForm({...form,type:e.target.value})}>{Object.entries(RELATIONSHIP_LABELS).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
+ <div className="field"><label className="field-label">عنوان / توضیح کوتاه</label><input className="field-input" value={form.title} onChange={(e)=>setForm({...form,title:e.target.value})} placeholder="اختیاری"/></div></div>
+ {error?<div className="notice notice-error">{error}</div>:null}<div className="form-actions"><button className="btn btn-primary" type="submit" disabled={!form.source||!form.target}>ثبت ارتباط</button><button className="btn btn-secondary" type="button" onClick={()=>setShowForm(false)}>بستن</button></div></form>:null}
+ <div className="stat-grid" style={{marginBottom:16}}>
+  <div className="stat-card"><div className="stat-top"><span className="stat-label">گره‌های شبکه</span><span className="stat-icon"><Users size={18}/></span></div><div className="stat-value">{nodes.length.toLocaleString("fa-IR")}</div><div className="stat-caption">اشخاص و سازمان‌های فعال</div></div>
+  <div className="stat-card"><div className="stat-top"><span className="stat-label">یال‌های ارتباطی</span><span className="stat-icon blue"><Link2 size={18}/></span></div><div className="stat-value">{edges.length.toLocaleString("fa-IR")}</div><div className="stat-caption">روابط ثبت‌شده در فضای کاری</div></div>
+  <div className="stat-card"><div className="stat-top"><span className="stat-label">نیازمند بازبینی</span><span className="stat-icon amber"><RefreshCw size={18}/></span></div><div className="stat-value">{edges.filter((e)=>e.verification_status!=="verified").length.toLocaleString("fa-IR")}</div><div className="stat-caption">روابطی که هنوز تأیید نشده‌اند</div></div>
+  <div className="stat-card"><div className="stat-top"><span className="stat-label">حالت نمایش</span><span className="stat-icon"><NetworkIcon size={18}/></span></div><div className="stat-value" style={{fontSize:18}}>گراف</div><div className="stat-caption">نمایش رابطه‌های ثبت‌شده</div></div>
+ </div>
+ {loading?<LoadingState/>:nodes.length===0?<EmptyState title="هنوز گرهی در شبکه وجود ندارد" description="ابتدا اشخاص و شرکت‌ها را ثبت کن؛ بعد می‌توانی ارتباط‌های واقعی را به گراف اضافه کنی." icon={NetworkIcon}/>:<div className="content-grid">
+ <section className="section-card"><div className="section-head"><div><h2 className="section-title">گراف ارتباطات</h2><p className="section-subtitle">برای مشاهده خلاصه، روی هر گره بزن.</p></div><Pill>{nodes.length.toLocaleString("fa-IR")} گره</Pill></div>
+ <div className="network-wrap"><svg className="network-svg" viewBox="0 0 880 540" role="img" aria-label="گراف ارتباطات تجاری"><defs><radialGradient id="nodeGradient"><stop offset="0%" stopColor="#5db2a6"/><stop offset="100%" stopColor="#167c72"/></radialGradient></defs>
+ {edges.map((edge)=>{const a=positions.get(edge.source_entity_id);const b=positions.get(edge.target_entity_id);if(!a||!b)return null;return <line key={edge.id} className="network-edge" x1={a.x} y1={a.y} x2={b.x} y2={b.y}/>;})}
+ {nodes.map((node)=>{const p=positions.get(node.id)!;return <g key={node.id} className="network-node" onClick={()=>setSelected(node)}><circle cx={p.x} cy={p.y} r={node.entity_type==="organization"?24:20} fill={node.entity_type==="organization"?"#4779b8":"url(#nodeGradient)"}/><text x={p.x} y={p.y+39}>{node.display_name.length>15?node.display_name.slice(0,14)+"…":node.display_name}</text></g>;})}
+ </svg></div></section>
+ <section className="section-card"><div className="section-head"><div><h2 className="section-title">جزئیات گره انتخاب‌شده</h2><p className="section-subtitle">اطلاعات مبتنی بر داده‌های ثبت‌شده</p></div></div>
+ {selected?<><div className="entity-avatar" style={{width:52,height:52}}><Users size={23}/></div><h3 className="entity-name" style={{fontSize:16}}>{selected.display_name}</h3><Pill tone={selected.entity_type==="person"?"blue":"green"}>{selected.entity_type==="person"?"شخص":"سازمان"}</Pill>
+ <div className="insight-list" style={{marginTop:18}}>{edges.filter((e)=>e.source_entity_id===selected.id||e.target_entity_id===selected.id).map((edge)=>{const otherId=edge.source_entity_id===selected.id?edge.target_entity_id:edge.source_entity_id;const other=nodes.find((n)=>n.id===otherId);return <div className="insight-row" key={edge.id}><span className="insight-dot"/><div><strong>{RELATIONSHIP_LABELS[edge.relationship_type]||edge.relationship_type}</strong><p>{other?.display_name||"عضو شبکه"}</p></div></div>;})}{edges.filter((e)=>e.source_entity_id===selected.id||e.target_entity_id===selected.id).length===0?<p className="entity-meta">برای این گره هنوز ارتباطی ثبت نشده است.</p>:null}</div></>:<EmptyState title="یک گره را انتخاب کن" description="با انتخاب هر شخص یا سازمان، روابط ثبت‌شده آن در این بخش نمایش داده می‌شود." icon={NetworkIcon}/>}
+ </section></div>}
+ </>;
+}

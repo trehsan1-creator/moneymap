@@ -1,0 +1,2 @@
+export type Entity={id:string;entity_type:"person"|"organization";display_name:string;status:string;created_at?:string};
+export type MarketSignal={id:string;entity_id:string;signal_type:"demand"|"supply";product_name:string;normalized_product:string;country_code:string;city:string|null;quantity:number|null;unit:string|null;hs_code:string|null;status:string;notes:string|null;created_at:string};
