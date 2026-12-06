@@ -1,15 +1,39 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 
-const PROTOCOL_VERSION = "2025-03-26";
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-api-key, apikey, content-type, mcp-session-id, mcp-protocol-version",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Expose-Headers": "MCP-Protocol-Version, Mcp-Session-Id",
+const PROTOCOL_VERSION = "2026-07-28";
+const ALLOWED_ORIGINS = (Deno.env.get("MCP_ALLOWED_ORIGINS") ?? "")
+  .split(",").map((x) => x.trim()).filter(Boolean);
+const BASE_HEADERS = {
+  "Access-Control-Allow-Headers": "authorization, x-api-key, apikey, content-type, mcp-protocol-version, mcp-method, mcp-name",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Expose-Headers": "MCP-Protocol-Version",
   "MCP-Protocol-Version": PROTOCOL_VERSION,
-  "Content-Type": "application/json",
+  "Vary": "Origin"
 };
+
+function requestHeaders(req: Request): Headers {
+  const headers = new Headers(BASE_HEADERS);
+  const origin = req.headers.get("origin");
+  if (origin && ALLOWED_ORIGINS.includes(origin)) headers.set("Access-Control-Allow-Origin", origin);
+  headers.set("Content-Type", "application/json; charset=utf-8");
+  return headers;
+}
+
+function originAllowed(req: Request): boolean {
+  const origin = req.headers.get("origin");
+  return !origin || ALLOWED_ORIGINS.includes(origin);
+}
+
+function decodeHeaderValue(value: string): string {
+  const prefix = "=?base64?";
+  const suffix = "?=";
+  if (value.startsWith(prefix) && value.endsWith(suffix)) {
+    try { return new TextDecoder().decode(Uint8Array.from(atob(value.slice(prefix.length, -suffix.length)), (c) => c.charCodeAt(0))); }
+    catch { return ""; }
+  }
+  return value;
+}
 
 type AuthenticatedAgent = {
   workspace_id: string;
@@ -24,9 +48,9 @@ const toolDefinitions = [
   {
     name: "search_network",
     scope: "network.read",
-    description: "جست‌وجوی اشخاص و سازمان‌های شبکه بر اساس نام، فرد کلیدی، نقش اکوسیستم، حوزه فعالیت یا کشور. فقط داده‌های عمومی و داخلی همان فضای کاری برگردانده می‌شوند.",
+    description: "جست‌وجوی سراسری اشخاص و سازمان‌ها با نام، نام جایگزین، افراد کلیدی، نقش اکوسیستم، گزاره‌های ثبت‌شده، اطلاعات تماس مجاز، حوزه فعالیت و کشور؛ فقط در فضای کاری مجاز.",
     inputSchema: { type: "object", properties: {
-      query: { type: "string", description: "نام شخص، سازمان، فرد کلیدی یا عبارت جست‌وجو" },
+      query: { type: "string", description: "نام، نام مستعار، شخص، نقش، شرح یا عبارت مورد جست‌وجو" },
       entity_type: { type: "string", enum: ["person", "organization"] },
       sector_query: { type: "string" },
       country_code: { type: "string", description: "کد دوحرفی کشور مانند IR یا AF" },
@@ -37,8 +61,35 @@ const toolDefinitions = [
   {
     name: "get_entity_profile",
     scope: "network.read",
-    description: "دریافت پرونده کامل یک شخص یا سازمان شامل مشخصات، افراد کلیدی، نقش‌های اکوسیستم، حوزه‌ها، موقعیت‌ها، ارجاعات و گزاره‌های منبع‌دار.",
+    description: "دریافت پرونده کامل و منبع‌دار شخص یا سازمان شامل اطلاعات پایه، نام‌های جایگزین، راه‌های تماس، افراد کلیدی، نقش‌ها، روابط، حوزه‌ها، طبقه‌بندی‌ها، تعاملات، موقعیت‌ها، ارجاعات و گزاره‌ها.",
     inputSchema: { type: "object", properties: { entity_id: { type: "string" } }, required: ["entity_id"] }
+  },
+  {
+    name: "search_entity_facts",
+    scope: "facts.read",
+    description: "جست‌وجوی گزاره‌ها و داده‌های سفارشی ثبت‌شده درباره اشخاص و سازمان‌ها؛ خروجی همراه با وضعیت راستی‌آزمایی، میزان اطمینان و منبع است.",
+    inputSchema: { type: "object", properties: {
+      query: { type: "string" },
+      fact_key: { type: "string" },
+      entity_id: { type: "string" },
+      limit: { type: "integer", minimum: 1, maximum: 100 },
+      offset: { type: "integer", minimum: 0 }
+    } }
+  },
+  {
+    name: "search_interactions",
+    scope: "interactions.read",
+    description: "جست‌وجوی جلسات، تماس‌ها، پیام‌ها، معرفی‌ها، بازدیدها و یادداشت‌های ثبت‌شده همراه با شرکت‌کنندگان و اقدامات بعدی.",
+    inputSchema: { type: "object", properties: {
+      query: { type: "string" },
+      entity_id: { type: "string" },
+      interaction_type: { type: "string", enum: ["call", "meeting", "message", "introduction", "email", "visit", "note", "other"] },
+      channel: { type: "string" },
+      from: { type: "string", description: "تاریخ شروع ISO 8601" },
+      to: { type: "string", description: "تاریخ پایان ISO 8601" },
+      limit: { type: "integer", minimum: 1, maximum: 100 },
+      offset: { type: "integer", minimum: 0 }
+    } }
   },
   {
     name: "search_market_signals",
@@ -56,7 +107,7 @@ const toolDefinitions = [
   {
     name: "search_market_opportunities",
     scope: "market.read",
-    description: "جست‌وجوی فرضیه‌ها و فرصت‌های بازار همراه با وضعیت اعتبارسنجی، شواهد و گام بعدی. فرضیه پژوهشی به‌عنوان تقاضای قطعی معرفی نمی‌شود.",
+    description: "جست‌وجوی فرضیه‌ها و فرصت‌های بازار همراه با شواهد، سازمان‌های مرتبط، وضعیت اعتبارسنجی و گام بعدی. فرضیه پژوهشی به‌عنوان تقاضای قطعی معرفی نمی‌شود.",
     inputSchema: { type: "object", properties: {
       query: { type: "string" },
       opportunity_type: { type: "string" },
@@ -90,6 +141,12 @@ const toolDefinitions = [
     }, required: ["task_type", "summary"] }
   },
   {
+    name: "claim_next_agent_task",
+    scope: "tasks.claim",
+    description: "برداشتن اتمیک قدیمی‌ترین تسک منتظر اجرا برای همین Agent؛ وضعیت تسک را به running تغییر می‌دهد تا دو Worker یک تسک را هم‌زمان اجرا نکنند.",
+    inputSchema: { type: "object", properties: {} }
+  },
+  {
     name: "list_agent_tasks",
     scope: "tasks.read",
     description: "مشاهده صف تسک‌های همین Agent در فضای کاری، شامل وضعیت، خلاصه ورودی و نتیجه.",
@@ -114,13 +171,13 @@ const toolDefinitions = [
   {
     name: "propose_entity_update",
     scope: "profile.propose",
-    description: "ثبت پیشنهاد تغییر در پرونده شخص یا سازمان. پیشنهاد تا زمان تأیید مالک یا مدیر اجرا نمی‌شود.",
+    description: "ثبت پیشنهاد تغییر پرونده یا ایجاد شخص/سازمان جدید. پیشنهاد تا زمان تأیید مالک یا مدیر اجرا نمی‌شود.",
     inputSchema: { type: "object", properties: {
       task_id: { type: "string" },
       target_entity_id: { type: "string" },
-      action_type: { type: "string", enum: ["add_key_person", "add_ecosystem_role", "link_source", "add_entity_fact"] },
+      action_type: { type: "string", enum: ["create_entity", "add_key_person", "add_ecosystem_role", "link_source", "add_entity_fact"] },
       proposed_payload: { type: "object" }
-    }, required: ["task_id", "target_entity_id", "action_type", "proposed_payload"] }
+    }, required: ["task_id", "action_type", "proposed_payload"] }
   },
   {
     name: "execute_approved_action",
@@ -130,12 +187,14 @@ const toolDefinitions = [
   }
 ] as const;
 
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: corsHeaders });
+function jsonResponse(body: unknown, status = 200, headers?: HeadersInit): Response {
+  const responseHeaders = new Headers({ ...BASE_HEADERS, "Content-Type": "application/json; charset=utf-8" });
+  if (headers) new Headers(headers).forEach((value, key) => responseHeaders.set(key, value));
+  return new Response(JSON.stringify(body), { status, headers: responseHeaders });
 }
 
-function rpcError(id: unknown, code: number, message: string): Response {
-  return jsonResponse({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
+function rpcError(id: unknown, code: number, message: string, status = 200, data?: unknown): Response {
+  return jsonResponse({ jsonrpc: "2.0", id: id ?? null, error: { code, message, ...(data === undefined ? {} : { data }) } }, status);
 }
 
 function getAdminClient(): SupabaseClient {
@@ -151,7 +210,7 @@ function ensureNoError<T>(result: { data: T | null; error: { message: string } |
 }
 
 function safeTerm(value: unknown, max = 160): string {
-  return String(value ?? "").trim().replace(/[%_,]/g, " ").replace(/\s+/g, " ").slice(0, max);
+  return String(value ?? "").trim().replace(/[%,_()]/g, " ").replace(/\s+/g, " ").slice(0, max);
 }
 
 function pageArgs(args: Record<string, unknown>) {
@@ -247,18 +306,29 @@ async function searchNetwork(db: SupabaseClient, agent: AuthenticatedAgent, args
 
   const filters: string[][] = [];
   if (term) {
-    const [names, people, roles] = await Promise.all([
+    const [names, aliases, people, roles, factsResult, contacts] = await Promise.all([
       db.from("entities").select("id").eq("workspace_id", agent.workspace_id).eq("status", "active")
         .in("visibility", ["public", "internal"]).ilike("display_name", `%${term}%`),
+      db.from("entity_aliases").select("entity_id").eq("workspace_id", agent.workspace_id)
+        .ilike("alias", `%${term}%`),
       db.from("entity_key_people").select("entity_id").eq("workspace_id", agent.workspace_id)
         .in("visibility", ["public", "internal"]).ilike("person_name", `%${term}%`),
       db.from("entity_ecosystem_roles").select("entity_id").eq("workspace_id", agent.workspace_id)
-        .in("visibility", ["public", "internal"]).ilike("role_description", `%${term}%`)
+        .in("visibility", ["public", "internal"]).ilike("role_description", `%${term}%`),
+      db.rpc("search_agent_entity_facts", {
+        p_workspace_id: agent.workspace_id, p_query: term, p_fact_key: null,
+        p_entity_id: null, p_limit: 100, p_offset: 0
+      }),
+      db.from("contact_points").select("entity_id").eq("workspace_id", agent.workspace_id)
+        .in("visibility", ["public", "internal"]).ilike("value", `%${term}%`)
     ]);
     const ids = unique([
       ...((ensureNoError(names) ?? []) as any[]).map((x) => x.id),
+      ...((ensureNoError(aliases) ?? []) as any[]).map((x) => x.entity_id),
       ...((ensureNoError(people) ?? []) as any[]).map((x) => x.entity_id),
-      ...((ensureNoError(roles) ?? []) as any[]).map((x) => x.entity_id)
+      ...((ensureNoError(roles) ?? []) as any[]).map((x) => x.entity_id),
+      ...((ensureNoError(factsResult) ?? []) as any[]).map((x) => x.target_entity_id),
+      ...((ensureNoError(contacts) ?? []) as any[]).map((x) => x.entity_id)
     ]);
     if (!ids.length) return { rows: [], page: { limit, offset, returned: 0, total: 0, has_more: false } };
     filters.push(ids);
@@ -306,7 +376,7 @@ async function searchNetwork(db: SupabaseClient, agent: AuthenticatedAgent, args
   const ids = entities.map((x) => x.id);
   if (!ids.length) return { rows: [], page: { limit, offset, returned: 0, total: entityResult.count ?? 0, has_more: false } };
 
-  const [peopleResult, orgResult, locationsResult, keyPeopleResult, rolesResult, linksResult] = await Promise.all([
+  const [peopleResult, orgResult, locationsResult, keyPeopleResult, rolesResult, linksResult, aliasesResult] = await Promise.all([
     db.from("people").select("entity_id,professional_title").eq("workspace_id", agent.workspace_id).in("entity_id", ids),
     db.from("organizations").select("entity_id,organization_type,legal_name,trading_name,website").eq("workspace_id", agent.workspace_id).in("entity_id", ids),
     db.from("entity_locations").select("entity_id,country_code,city").eq("workspace_id", agent.workspace_id)
@@ -315,7 +385,8 @@ async function searchNetwork(db: SupabaseClient, agent: AuthenticatedAgent, args
       .in("entity_id", ids).in("visibility", ["public", "internal"]).order("sort_order"),
     db.from("entity_ecosystem_roles").select("entity_id,role_description,verification_status").eq("workspace_id", agent.workspace_id)
       .in("entity_id", ids).in("visibility", ["public", "internal"]).order("sort_order"),
-    db.from("entity_sector_links").select("entity_id,sector_id,activity_role,verification_status").eq("workspace_id", agent.workspace_id).in("entity_id", ids)
+    db.from("entity_sector_links").select("entity_id,sector_id,activity_role,verification_status").eq("workspace_id", agent.workspace_id).in("entity_id", ids),
+    db.from("entity_aliases").select("entity_id,alias,language,alias_type").eq("workspace_id", agent.workspace_id).in("entity_id", ids)
   ]);
   const people = (ensureNoError(peopleResult) ?? []) as any[];
   const organizations = (ensureNoError(orgResult) ?? []) as any[];
@@ -323,9 +394,10 @@ async function searchNetwork(db: SupabaseClient, agent: AuthenticatedAgent, args
   const keyPeople = (ensureNoError(keyPeopleResult) ?? []) as any[];
   const roles = (ensureNoError(rolesResult) ?? []) as any[];
   const sectorLinks = (ensureNoError(linksResult) ?? []) as any[];
+  const aliases = (ensureNoError(aliasesResult) ?? []) as any[];
   const sectorIds = unique(sectorLinks.map((x) => x.sector_id));
   const sectorsResult = sectorIds.length
-    ? await db.from("sectors").select("id,name_fa").eq("workspace_id", agent.workspace_id).in("id", sectorIds)
+    ? await db.from("sectors").select("id,name_fa,code").eq("workspace_id", agent.workspace_id).in("id", sectorIds)
     : { data: [], error: null };
   const sectors = (ensureNoError(sectorsResult) ?? []) as any[];
 
@@ -344,6 +416,7 @@ async function searchNetwork(db: SupabaseClient, agent: AuthenticatedAgent, args
       trading_name: organization?.trading_name ?? null,
       website: organization?.website ?? null,
       locations: by(locations, "entity_id", entity.id),
+      aliases: by(aliases, "entity_id", entity.id),
       key_people: by(keyPeople, "entity_id", entity.id),
       ecosystem_roles: by(roles, "entity_id", entity.id),
       sectors: by(sectorLinks, "entity_id", entity.id).map((link) => ({
@@ -372,21 +445,38 @@ async function getEntityProfile(db: SupabaseClient, agent: AuthenticatedAgent, a
   const entity = ensureNoError(entityResult) as any;
   if (!entity) throw new Error("entity_not_found_or_not_visible");
 
-  const [personResult, orgResult, factsResult, keyPeopleResult, rolesResult, citationsResult, locationsResult, sectorLinksResult] = await Promise.all([
-    db.from("people").select("first_name,last_name,professional_title,business_bio").eq("workspace_id", agent.workspace_id).eq("entity_id", entityId).maybeSingle(),
-    db.from("organizations").select("legal_name,trading_name,organization_type,website,description").eq("workspace_id", agent.workspace_id).eq("entity_id", entityId).maybeSingle(),
-    db.from("entity_facts").select("fact_key,value_json,source_id,verification_status,visibility,confidence,notes,observed_at")
+  const [
+    personResult, orgResult, factsResult, keyPeopleResult, rolesResult,
+    citationsResult, locationsResult, sectorLinksResult, aliasesResult,
+    contactsResult, relationshipsResult, classificationsResult, participantLinksResult
+  ] = await Promise.all([
+    db.from("people").select("first_name,last_name,professional_title,business_bio,preferred_language")
+      .eq("workspace_id", agent.workspace_id).eq("entity_id", entityId).maybeSingle(),
+    db.from("organizations").select("legal_name,trading_name,organization_type,website,registration_no,description")
+      .eq("workspace_id", agent.workspace_id).eq("entity_id", entityId).maybeSingle(),
+    db.from("entity_facts").select("fact_key,value_json,source_id,verification_status,visibility,confidence,notes,observed_at,valid_from,valid_to")
       .eq("workspace_id", agent.workspace_id).eq("entity_id", entityId).in("visibility", ["public", "internal"])
       .neq("fact_key", "partner_profile").order("observed_at", { ascending: false }),
     db.from("entity_key_people").select("id,person_name,role_title,source_id,verification_status,confidence")
       .eq("workspace_id", agent.workspace_id).eq("entity_id", entityId).in("visibility", ["public", "internal"]).order("sort_order"),
-    db.from("entity_ecosystem_roles").select("id,role_category,role_description,source_id,verification_status,confidence")
+    db.from("entity_ecosystem_roles").select("id,role_category,role_description,source_id,verification_status,confidence,valid_from,valid_to")
       .eq("workspace_id", agent.workspace_id).eq("entity_id", entityId).in("visibility", ["public", "internal"]).order("sort_order"),
     db.from("entity_source_links").select("id,source_id,citation_number,context")
       .eq("workspace_id", agent.workspace_id).eq("entity_id", entityId).order("citation_number"),
-    db.from("entity_locations").select("country_code,province,city,address_text,precision,location_type")
+    db.from("entity_locations").select("country_code,province,city,district,address_text,precision,location_type,source_id")
       .eq("workspace_id", agent.workspace_id).eq("entity_id", entityId).in("visibility", ["public", "internal"]),
-    db.from("entity_sector_links").select("sector_id,activity_role,verification_status,is_primary")
+    db.from("entity_sector_links").select("sector_id,activity_role,verification_status,is_primary,source_id")
+      .eq("workspace_id", agent.workspace_id).eq("entity_id", entityId),
+    db.from("entity_aliases").select("id,alias,language,alias_type,source_id")
+      .eq("workspace_id", agent.workspace_id).eq("entity_id", entityId),
+    db.from("contact_points").select("id,channel,value,label,is_primary,permission_status,verification_status,source_id")
+      .eq("workspace_id", agent.workspace_id).eq("entity_id", entityId).in("visibility", ["public", "internal"]),
+    db.from("entity_relationships").select("id,source_entity_id,target_entity_id,relationship_type,role_title,valid_from,valid_to,status,verification_status,confidence,source_id,notes")
+      .eq("workspace_id", agent.workspace_id).eq("status", "active")
+      .or(`source_entity_id.eq.${entityId},target_entity_id.eq.${entityId}`),
+    db.from("entity_classifications").select("classification_id,verification_status,source_id")
+      .eq("workspace_id", agent.workspace_id).eq("entity_id", entityId),
+    db.from("interaction_participants").select("interaction_id,participant_role,entity_id")
       .eq("workspace_id", agent.workspace_id).eq("entity_id", entityId)
   ]);
 
@@ -396,34 +486,206 @@ async function getEntityProfile(db: SupabaseClient, agent: AuthenticatedAgent, a
   const citations = ensureNoError(citationsResult) ?? [];
   const locations = ensureNoError(locationsResult) ?? [];
   const sectorLinks = ensureNoError(sectorLinksResult) ?? [];
-  const sourceIds = unique([
-    ...facts.map((x: any) => x.source_id),
-    ...keyPeople.map((x: any) => x.source_id),
-    ...roles.map((x: any) => x.source_id),
-    ...citations.map((x: any) => x.source_id)
+  const aliases = ensureNoError(aliasesResult) ?? [];
+  const contacts = ensureNoError(contactsResult) ?? [];
+  const relationships = ensureNoError(relationshipsResult) ?? [];
+  const classificationLinks = ensureNoError(classificationsResult) ?? [];
+  const targetParticipantLinks = ensureNoError(participantLinksResult) ?? [];
+
+  const relationshipOtherIds = unique(relationships.map((x: any) =>
+    x.source_entity_id === entityId ? x.target_entity_id : x.source_entity_id
+  ));
+  const interactionIds = unique(targetParticipantLinks.map((x: any) => x.interaction_id));
+  const [relationshipEntitiesResult, interactionResult, classificationRowsResult] = await Promise.all([
+    relationshipOtherIds.length
+      ? db.from("entities").select("id,display_name,entity_type").eq("workspace_id", agent.workspace_id)
+        .in("id", relationshipOtherIds).in("visibility", ["public", "internal"])
+      : { data: [], error: null },
+    interactionIds.length
+      ? db.from("interactions").select("id,interaction_type,occurred_at,channel,summary,outcome,next_action,next_action_at,confidentiality")
+        .eq("workspace_id", agent.workspace_id).in("id", interactionIds).in("confidentiality", ["public", "internal"])
+        .order("occurred_at", { ascending: false })
+      : { data: [], error: null },
+    classificationLinks.length
+      ? db.from("classifications").select("id,group_code,code,name_fa,name_en,description")
+        .eq("workspace_id", agent.workspace_id).in("id", classificationLinks.map((x: any) => x.classification_id))
+      : { data: [], error: null }
   ]);
+  const relationshipEntities = ensureNoError(relationshipEntitiesResult) ?? [];
+  const interactions = ensureNoError(interactionResult) ?? [];
+  const classificationRows = ensureNoError(classificationRowsResult) ?? [];
+
+  const safeInteractionIds = unique((interactions as any[]).map((x) => x.id));
+  const interactionParticipantsResult = safeInteractionIds.length
+    ? await db.from("interaction_participants").select("interaction_id,entity_id,participant_role")
+      .eq("workspace_id", agent.workspace_id).in("interaction_id", safeInteractionIds)
+    : { data: [], error: null };
+  const interactionParticipants = ensureNoError(interactionParticipantsResult) ?? [];
+  const interactionEntityIds = unique((interactionParticipants as any[]).map((x) => x.entity_id));
+  const interactionEntitiesResult = interactionEntityIds.length
+    ? await db.from("entities").select("id,display_name,entity_type").eq("workspace_id", agent.workspace_id)
+      .in("id", interactionEntityIds).in("visibility", ["public", "internal"])
+    : { data: [], error: null };
+  const interactionEntities = ensureNoError(interactionEntitiesResult) ?? [];
+
   const sectorIds = unique(sectorLinks.map((x: any) => x.sector_id));
   const [sourcesResult, sectorsResult] = await Promise.all([
-    sourceIds.length ? db.from("sources").select("id,title,publisher,url,access_level").eq("workspace_id", agent.workspace_id)
-      .in("id", sourceIds).in("access_level", ["public", "internal"]) : { data: [], error: null },
-    sectorIds.length ? db.from("sectors").select("id,name_fa,code").eq("workspace_id", agent.workspace_id).in("id", sectorIds) : { data: [], error: null }
+    (() => {
+      const sourceIds = unique([
+        ...facts.map((x: any) => x.source_id),
+        ...keyPeople.map((x: any) => x.source_id),
+        ...roles.map((x: any) => x.source_id),
+        ...citations.map((x: any) => x.source_id),
+        ...locations.map((x: any) => x.source_id),
+        ...sectorLinks.map((x: any) => x.source_id),
+        ...aliases.map((x: any) => x.source_id),
+        ...contacts.map((x: any) => x.source_id),
+        ...relationships.map((x: any) => x.source_id),
+        ...classificationLinks.map((x: any) => x.source_id)
+      ]);
+      return sourceIds.length
+        ? db.from("sources").select("id,title,publisher,url,source_type,access_level,published_at")
+          .eq("workspace_id", agent.workspace_id).in("id", sourceIds).in("access_level", ["public", "internal"])
+        : Promise.resolve({ data: [], error: null });
+    })(),
+    sectorIds.length
+      ? db.from("sectors").select("id,name_fa,code").eq("workspace_id", agent.workspace_id).in("id", sectorIds)
+      : Promise.resolve({ data: [], error: null })
   ]);
   const sources = ensureNoError(sourcesResult) ?? [];
   const sectors = ensureNoError(sectorsResult) ?? [];
   const sourceMap = new Map((sources as any[]).map((x) => [x.id, x]));
   const sectorMap = new Map((sectors as any[]).map((x) => [x.id, x]));
+  const relationshipEntityMap = new Map((relationshipEntities as any[]).map((x) => [x.id, x]));
+  const interactionEntityMap = new Map((interactionEntities as any[]).map((x) => [x.id, x]));
 
   return {
     entity,
     person: ensureNoError(personResult),
     organization: ensureNoError(orgResult),
-    key_people: keyPeople,
-    ecosystem_roles: roles,
+    aliases: aliases.map((x: any) => ({ ...x, source: sourceMap.get(x.source_id) ?? null })),
+    contacts: contacts.map((x: any) => ({
+      ...x,
+      source: sourceMap.get(x.source_id) ?? null,
+      outreach_allowed: ["public_business_contact", "consented"].includes(x.permission_status)
+    })),
+    key_people: keyPeople.map((x: any) => ({ ...x, source: sourceMap.get(x.source_id) ?? null })),
+    ecosystem_roles: roles.map((x: any) => ({ ...x, source: sourceMap.get(x.source_id) ?? null })),
+    relationships: relationships.flatMap((x: any) => {
+      const otherId = x.source_entity_id === entityId ? x.target_entity_id : x.source_entity_id;
+      const other = relationshipEntityMap.get(otherId);
+      return other ? [{ ...x, direction: x.source_entity_id === entityId ? "outgoing" : "incoming", other_entity: other, source: sourceMap.get(x.source_id) ?? null }] : [];
+    }),
+    interactions: (interactions as any[]).map((x) => ({
+      ...x,
+      participants: (interactionParticipants as any[])
+        .filter((p) => p.interaction_id === x.id && interactionEntityMap.has(p.entity_id))
+        .map((p) => ({ ...p, entity: interactionEntityMap.get(p.entity_id) }))
+    })),
+    classifications: classificationLinks.map((x: any) => ({
+      ...x,
+      classification: (classificationRows as any[]).find((c) => c.id === x.classification_id) ?? null,
+      source: sourceMap.get(x.source_id) ?? null
+    })),
     citations: citations.map((x: any) => ({ ...x, source: sourceMap.get(x.source_id) ?? null })),
-    locations,
-    sectors: sectorLinks.map((x: any) => ({ ...x, sector: sectorMap.get(x.sector_id) ?? null })),
+    locations: locations.map((x: any) => ({ ...x, source: sourceMap.get(x.source_id) ?? null })),
+    sectors: sectorLinks.map((x: any) => ({
+      ...x, sector: sectorMap.get(x.sector_id) ?? null, source: sourceMap.get(x.source_id) ?? null
+    })),
     facts: facts.map((x: any) => ({ ...x, source: sourceMap.get(x.source_id) ?? null }))
   };
+}
+
+async function searchEntityFacts(db: SupabaseClient, agent: AuthenticatedAgent, args: Record<string, unknown>) {
+  const { limit, offset } = pageArgs(args);
+  const entityId = String(args.entity_id ?? "") || null;
+  const factKey = safeTerm(args.fact_key, 120) || null;
+  const query = safeTerm(args.query, 180) || null;
+  const result = await db.rpc("search_agent_entity_facts", {
+    p_workspace_id: agent.workspace_id,
+    p_query: query,
+    p_fact_key: factKey,
+    p_entity_id: entityId,
+    p_limit: limit,
+    p_offset: offset
+  });
+  const rows = ensureNoError(result) ?? [];
+  const sourceIds = unique((rows as any[]).map((x) => x.source_id));
+  const sourcesResult = sourceIds.length
+    ? await db.from("sources").select("id,title,publisher,url,access_level")
+      .eq("workspace_id", agent.workspace_id).in("id", sourceIds).in("access_level", ["public", "internal"])
+    : { data: [], error: null };
+  const sources = ensureNoError(sourcesResult) ?? [];
+  return {
+    rows: (rows as any[]).map((x) => ({
+      ...x,
+      source: (sources as any[]).find((s) => s.id === x.source_id) ?? null
+    })),
+    page: { limit, offset, returned: rows.length, has_more: rows.length === limit }
+  };
+}
+
+async function searchInteractions(db: SupabaseClient, agent: AuthenticatedAgent, args: Record<string, unknown>) {
+  const { limit, offset } = pageArgs(args);
+  const term = safeTerm(args.query, 180);
+  const entityId = String(args.entity_id ?? "");
+  let interactionIds: string[] | null = null;
+
+  if (entityId) {
+    const participantResult = await db.from("interaction_participants").select("interaction_id")
+      .eq("workspace_id", agent.workspace_id).eq("entity_id", entityId);
+    interactionIds = unique(((ensureNoError(participantResult) ?? []) as any[]).map((x) => x.interaction_id));
+    if (!interactionIds.length) return { rows: [], page: { limit, offset, returned: 0, total: 0, has_more: false } };
+  }
+
+  let query = db.from("interactions")
+    .select("id,interaction_type,occurred_at,channel,summary,outcome,next_action,next_action_at,confidentiality", { count: "exact" })
+    .eq("workspace_id", agent.workspace_id)
+    .in("confidentiality", ["public", "internal"])
+    .order("occurred_at", { ascending: false })
+    .range(offset, offset + limit - 1);
+  if (interactionIds) query = query.in("id", interactionIds);
+  if (args.interaction_type) query = query.eq("interaction_type", String(args.interaction_type));
+  if (args.channel) query = query.ilike("channel", `%${safeTerm(args.channel, 80)}%`);
+  if (args.from && !Number.isNaN(Date.parse(String(args.from)))) query = query.gte("occurred_at", String(args.from));
+  if (args.to && !Number.isNaN(Date.parse(String(args.to)))) query = query.lte("occurred_at", String(args.to));
+  if (term) query = query.or(`summary.ilike.%${term}%,outcome.ilike.%${term}%,next_action.ilike.%${term}%`);
+
+  const result = await query;
+  const rows = ensureNoError(result) ?? [];
+  const ids = unique((rows as any[]).map((x) => x.id));
+  const participantsResult = ids.length
+    ? await db.from("interaction_participants").select("interaction_id,entity_id,participant_role")
+      .eq("workspace_id", agent.workspace_id).in("interaction_id", ids)
+    : { data: [], error: null };
+  const participants = ensureNoError(participantsResult) ?? [];
+  const entityIds = unique((participants as any[]).map((x) => x.entity_id));
+  const entitiesResult = entityIds.length
+    ? await db.from("entities").select("id,display_name,entity_type").eq("workspace_id", agent.workspace_id)
+      .in("id", entityIds).in("visibility", ["public", "internal"])
+    : { data: [], error: null };
+  const entities = ensureNoError(entitiesResult) ?? [];
+  return {
+    rows: (rows as any[]).map((x) => ({
+      ...x,
+      participants: (participants as any[])
+        .filter((p) => p.interaction_id === x.id)
+        .flatMap((p) => {
+          const entity = (entities as any[]).find((e) => e.id === p.entity_id);
+          return entity ? [{ ...p, entity }] : [];
+        })
+    })),
+    page: { limit, offset, returned: rows.length, total: result.count ?? null, has_more: result.count == null ? rows.length === limit : offset + rows.length < result.count }
+  };
+}
+
+async function claimNextAgentTask(db: SupabaseClient, agent: AuthenticatedAgent) {
+  const result = await db.rpc("claim_next_agent_task", {
+    p_workspace_id: agent.workspace_id,
+    p_agent_id: agent.agent_id
+  });
+  const task = ensureNoError(result);
+  return { task: task ?? null, claimed: Boolean(task) };
 }
 
 async function searchMarketSignals(db: SupabaseClient, agent: AuthenticatedAgent, args: Record<string, unknown>) {
@@ -565,19 +827,36 @@ async function proposeEntityUpdate(db: SupabaseClient, agent: AuthenticatedAgent
   const actionType = String(args.action_type ?? "");
   const payload = args.proposed_payload && typeof args.proposed_payload === "object" && !Array.isArray(args.proposed_payload)
     ? args.proposed_payload : null;
-  const allowedActions = ["add_key_person", "add_ecosystem_role", "link_source", "add_entity_fact"];
-  if (!taskId || !entityId || !payload || !allowedActions.includes(actionType)) throw new Error("invalid_proposal");
+  const allowedActions = ["create_entity", "add_key_person", "add_ecosystem_role", "link_source", "add_entity_fact"];
+  if (!taskId || !payload || !allowedActions.includes(actionType)) throw new Error("invalid_proposal");
+  if (actionType === "create_entity" && entityId) throw new Error("new_entity_proposal_must_not_include_target_entity_id");
+  if (actionType !== "create_entity" && !entityId) throw new Error("target_entity_id_required");
+
   const [entityResult, taskResult] = await Promise.all([
-    db.from("entities").select("id").eq("workspace_id", agent.workspace_id).eq("id", entityId).maybeSingle(),
-    db.from("agent_runs").select("id").eq("workspace_id", agent.workspace_id).eq("id", taskId).eq("agent_id", agent.agent_id).maybeSingle()
+    actionType === "create_entity"
+      ? Promise.resolve({ data: { id: null }, error: null })
+      : db.from("entities").select("id").eq("workspace_id", agent.workspace_id).eq("id", entityId)
+        .in("visibility", ["public", "internal"]).eq("status", "active").maybeSingle(),
+    db.from("agent_runs").select("id,status").eq("workspace_id", agent.workspace_id)
+      .eq("id", taskId).eq("agent_id", agent.agent_id).maybeSingle()
   ]);
-  if (!ensureNoError(entityResult)) throw new Error("target_entity_not_found");
-  if (!ensureNoError(taskResult)) throw new Error("task_not_found_or_not_owned");
+  if (actionType !== "create_entity" && !ensureNoError(entityResult)) throw new Error("target_entity_not_found_or_not_visible");
+  const task = ensureNoError(taskResult) as any;
+  if (!task) throw new Error("task_not_found_or_not_owned");
+  if (!["running", "succeeded"].includes(task.status)) throw new Error("task_must_be_claimed_before_proposing_changes");
+
+  if (actionType === "create_entity") {
+    const entityType = String(payload.entity_type ?? "");
+    const displayName = String(payload.display_name ?? "").trim();
+    if (!["person", "organization"].includes(entityType) || !displayName) {
+      throw new Error("create_entity_requires_entity_type_and_display_name");
+    }
+  }
 
   const insertResult = await db.from("agent_actions").insert({
     workspace_id: agent.workspace_id,
     agent_run_id: taskId,
-    target_entity_id: entityId,
+    target_entity_id: actionType === "create_entity" ? null : entityId,
     action_type: actionType,
     proposed_payload: payload,
     approval_status: "pending"
@@ -593,17 +872,22 @@ async function executeApprovedAction(db: SupabaseClient, agent: AuthenticatedAge
     p_agent_id: agent.agent_id,
     p_action_id: actionId
   });
-  return ensureNoError(result);
+  const value = ensureNoError(result) as any;
+  if (value && value.error) throw new Error(String(value.error));
+  return value;
 }
 
 async function executeTool(db: SupabaseClient, agent: AuthenticatedAgent, name: string, args: Record<string, unknown>) {
   switch (name) {
     case "search_network": return await searchNetwork(db, agent, args);
     case "get_entity_profile": return await getEntityProfile(db, agent, args);
+    case "search_entity_facts": return await searchEntityFacts(db, agent, args);
+    case "search_interactions": return await searchInteractions(db, agent, args);
     case "search_market_signals": return await searchMarketSignals(db, agent, args);
     case "search_market_opportunities": return await searchMarketOpportunities(db, agent, args);
     case "search_sources": return await searchSources(db, agent, args);
     case "create_research_task": return await createResearchTask(db, agent, args);
+    case "claim_next_agent_task": return await claimNextAgentTask(db, agent);
     case "list_agent_tasks": return await listAgentTasks(db, agent, args);
     case "complete_agent_task": return await completeAgentTask(db, agent, args);
     case "propose_entity_update": return await proposeEntityUpdate(db, agent, args);
@@ -613,8 +897,18 @@ async function executeTool(db: SupabaseClient, agent: AuthenticatedAgent, name: 
 }
 
 Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response("ok", { status: 204, headers: corsHeaders });
-  if (req.method !== "GET" && req.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405);
+  if (!originAllowed(req)) return jsonResponse({ error: "origin_not_allowed" }, 403);
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: requestHeaders(req) });
+  if (req.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405);
+
+  const contentType = req.headers.get("content-type") ?? "";
+  if (!contentType.toLowerCase().includes("application/json")) {
+    return jsonResponse({ error: "content_type_must_be_application_json" }, 415);
+  }
+  const accept = (req.headers.get("accept") ?? "").toLowerCase();
+  if (!accept.includes("application/json") || !accept.includes("text/event-stream")) {
+    return jsonResponse({ error: "accept_must_include_application_json_and_text_event_stream" }, 406);
+  }
 
   let authenticated: { db: SupabaseClient; agent: AuthenticatedAgent } | null = null;
   try {
@@ -625,43 +919,55 @@ Deno.serve(async (req: Request) => {
   if (!authenticated) return jsonResponse({ error: "unauthorized" }, 401);
 
   const { db, agent } = authenticated;
-
-  if (req.method === "GET") {
-    return jsonResponse({
-      name: "MoneyMap MCP",
-      version: "1.0.0",
-      protocolVersion: PROTOCOL_VERSION,
-      agent: agent.display_name,
-      transport: "Streamable HTTP",
-      authentication: "Bearer API key",
-      tools: toolDefinitions.filter((tool) => agent.allowed_scopes.includes(tool.scope)).length
-    });
-  }
-
   let body: any;
   try {
     body = await req.json();
   } catch {
-    return rpcError(null, -32700, "Invalid JSON");
+    return rpcError(null, -32700, "Invalid JSON", 400);
   }
 
   const id = body?.id ?? null;
   const method = String(body?.method ?? "");
   const params = body?.params && typeof body.params === "object" ? body.params : {};
+  const meta = params?._meta && typeof params._meta === "object" ? params._meta : {};
+  const requestedVersion = String(meta["io.modelcontextprotocol/protocolVersion"] ?? "");
+  const headerVersion = req.headers.get("mcp-protocol-version") ?? "";
+  const headerMethod = req.headers.get("mcp-method") ?? "";
+  const bodyName = String(params.name ?? "");
+  const headerName = decodeHeaderValue(req.headers.get("mcp-name") ?? "");
 
-  if (method === "notifications/initialized" || (method.startsWith("notifications/") && id === null)) {
-    return new Response(null, { status: 202, headers: corsHeaders });
+  if (!method || !headerMethod || headerMethod !== method) {
+    return rpcError(id, -32020, "Header mismatch: Mcp-Method is missing or does not match the JSON-RPC method.", 400);
+  }
+  if (!headerVersion || !requestedVersion || headerVersion !== requestedVersion) {
+    return rpcError(id, -32020, "Header mismatch: MCP-Protocol-Version is missing or does not match request metadata.", 400);
+  }
+  if (requestedVersion !== PROTOCOL_VERSION) {
+    return rpcError(id, -32022, "Unsupported protocol version", 400, {
+      supported: [PROTOCOL_VERSION],
+      requested: requestedVersion
+    });
+  }
+  if (!meta["io.modelcontextprotocol/clientInfo"] || !meta["io.modelcontextprotocol/clientCapabilities"]) {
+    return rpcError(id, -32602, "Request metadata must include clientInfo and clientCapabilities.", 400);
+  }
+  if (method === "tools/call" && (!headerName || headerName !== bodyName)) {
+    return rpcError(id, -32020, "Header mismatch: Mcp-Name is missing or does not match params.name.", 400);
   }
 
-  if (method === "initialize") {
+  if (method.startsWith("notifications/") && id === null) {
+    return new Response(null, { status: 202, headers: requestHeaders(req) });
+  }
+
+  if (method === "server/discover") {
     return jsonResponse({
       jsonrpc: "2.0",
       id,
       result: {
-        protocolVersion: PROTOCOL_VERSION,
+        protocolVersions: [PROTOCOL_VERSION],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "MoneyMap MCP", version: "1.0.0" },
-        instructions: "Use source-backed network data. Never present unverified facts as confirmed. Propose writes and wait for owner/admin approval."
+        serverInfo: { name: "MoneyMap MCP", version: "1.1.0" },
+        instructions: "Use source-backed MoneyMap data. Respect visibility and contact permission states. Never present unverified facts as confirmed. Claim a task before executing it. Propose writes and wait for owner/admin approval."
       }
     });
   }
@@ -676,7 +982,7 @@ Deno.serve(async (req: Request) => {
   }
 
   if (method === "tools/call") {
-    const toolName = String(params.name ?? "");
+    const toolName = bodyName;
     const tool = toolDefinitions.find((item) => item.name === toolName);
     if (!tool || !agent.allowed_scopes.includes(tool.scope)) {
       return jsonResponse({
@@ -689,7 +995,7 @@ Deno.serve(async (req: Request) => {
     const started = Date.now();
     try {
       const result = await executeTool(db, agent, toolName, args);
-      await logToolCall(db, agent, toolName, id, args, "OK", Date.now() - started, JSON.stringify(result));
+      await logToolCall(db, agent, toolName, id, args, "OK", Date.now() - started, `${toolName} completed`);
       return jsonResponse({
         jsonrpc: "2.0", id,
         result: { content: [{ type: "text", text: JSON.stringify(result) }], isError: false }
@@ -704,5 +1010,5 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  return rpcError(id, -32601, "Method not found");
+  return rpcError(id, -32601, "Method not found", 404);
 });
