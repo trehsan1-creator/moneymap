@@ -711,13 +711,16 @@ async function searchMarketSignals(db: SupabaseClient, agent: AuthenticatedAgent
   ]);
   const entities = ensureNoError(entitiesResult) ?? [];
   const sources = ensureNoError(sourcesResult) ?? [];
+  const visibleEntityIds = new Set((entities as any[]).map((x) => x.id));
+  const visibleRows = (rows as any[]).filter((x) => !x.entity_id || visibleEntityIds.has(x.entity_id));
   return {
-    rows: (rows as any[]).map((x) => ({
+    rows: visibleRows.map((x) => ({
       ...x,
       entity_name: (entities as any[]).find((e) => e.id === x.entity_id)?.display_name ?? null,
+      entity_id: x.entity_id && visibleEntityIds.has(x.entity_id) ? x.entity_id : null,
       source: (sources as any[]).find((s) => s.id === x.source_id) ?? null
     })),
-    page: { limit, offset, returned: rows.length, total: result.count ?? null, has_more: result.count == null ? rows.length === limit : offset + rows.length < result.count }
+    page: { limit, offset, returned: visibleRows.length, total: result.count ?? null, has_more: result.count == null ? visibleRows.length === limit : offset + visibleRows.length < result.count }
   };
 }
 
@@ -749,11 +752,14 @@ async function searchMarketOpportunities(db: SupabaseClient, agent: Authenticate
   const entities = ensureNoError(entitiesResult) ?? [];
   const sources = ensureNoError(sourcesResult) ?? [];
   return {
-    rows: (rows as any[]).map((x) => ({
-      ...x,
-      linked_entities: (entities as any[]).filter((e) => (x.linked_entity_ids || []).includes(e.id)),
-      source: (sources as any[]).find((s) => s.id === x.source_id) ?? null
-    })),
+    rows: (rows as any[]).map((x) => {
+      const { linked_entity_ids: _hiddenEntityIds, ...safeOpportunity } = x;
+      return {
+        ...safeOpportunity,
+        linked_entities: (entities as any[]).filter((e) => (x.linked_entity_ids || []).includes(e.id)),
+        source: (sources as any[]).find((s) => s.id === x.source_id) ?? null
+      };
+    }),
     page: { limit, offset, returned: rows.length, total: result.count ?? null, has_more: result.count == null ? rows.length === limit : offset + rows.length < result.count }
   };
 }
