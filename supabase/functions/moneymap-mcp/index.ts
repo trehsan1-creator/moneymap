@@ -2,37 +2,18 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 
 const PROTOCOL_VERSION = "2026-07-28";
-const ALLOWED_ORIGINS = (Deno.env.get("MCP_ALLOWED_ORIGINS") ?? "")
-  .split(",").map((x) => x.trim()).filter(Boolean);
 const BASE_HEADERS = {
   "Access-Control-Allow-Headers": "authorization, x-api-key, apikey, content-type, mcp-protocol-version, mcp-method, mcp-name",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Expose-Headers": "MCP-Protocol-Version",
   "MCP-Protocol-Version": PROTOCOL_VERSION,
-  "Vary": "Origin"
+  "Cache-Control": "no-store"
 };
 
-function requestHeaders(req: Request): Headers {
-  const headers = new Headers(BASE_HEADERS);
-  const origin = req.headers.get("origin");
-  if (origin && ALLOWED_ORIGINS.includes(origin)) headers.set("Access-Control-Allow-Origin", origin);
-  headers.set("Content-Type", "application/json; charset=utf-8");
-  return headers;
-}
-
 function originAllowed(req: Request): boolean {
-  const origin = req.headers.get("origin");
-  return !origin || ALLOWED_ORIGINS.includes(origin);
-}
-
-function decodeHeaderValue(value: string): string {
-  const prefix = "=?base64?";
-  const suffix = "?=";
-  if (value.startsWith(prefix) && value.endsWith(suffix)) {
-    try { return new TextDecoder().decode(Uint8Array.from(atob(value.slice(prefix.length, -suffix.length)), (c) => c.charCodeAt(0))); }
-    catch { return ""; }
-  }
-  return value;
+  // This gateway is server-to-server. Browser origins are rejected by default
+  // to prevent DNS-rebinding and accidental credential exposure.
+  return !req.headers.get("origin");
 }
 
 type AuthenticatedAgent = {
@@ -599,7 +580,7 @@ async function getEntityProfile(db: SupabaseClient, agent: AuthenticatedAgent, a
 async function searchEntityFacts(db: SupabaseClient, agent: AuthenticatedAgent, args: Record<string, unknown>) {
   const { limit, offset } = pageArgs(args);
   const entityId = String(args.entity_id ?? "") || null;
-  const factKey = safeTerm(args.fact_key, 120) || null;
+  const factKey = String(args.fact_key ?? "").trim().slice(0, 120) || null;
   const query = safeTerm(args.query, 180) || null;
   const result = await db.rpc("search_agent_entity_facts", {
     p_workspace_id: agent.workspace_id,
@@ -632,6 +613,9 @@ async function searchInteractions(db: SupabaseClient, agent: AuthenticatedAgent,
   let interactionIds: string[] | null = null;
 
   if (entityId) {
+    const visibleEntity = await db.from("entities").select("id").eq("workspace_id", agent.workspace_id)
+      .eq("id", entityId).in("visibility", ["public", "internal"]).maybeSingle();
+    if (!ensureNoError(visibleEntity)) throw new Error("entity_not_found_or_not_visible");
     const participantResult = await db.from("interaction_participants").select("interaction_id")
       .eq("workspace_id", agent.workspace_id).eq("entity_id", entityId);
     interactionIds = unique(((ensureNoError(participantResult) ?? []) as any[]).map((x) => x.interaction_id));
@@ -706,7 +690,7 @@ async function searchMarketSignals(db: SupabaseClient, agent: AuthenticatedAgent
   const entityIds = unique((rows as any[]).map((x) => x.entity_id));
   const sourceIds = unique((rows as any[]).map((x) => x.source_id));
   const [entitiesResult, sourcesResult] = await Promise.all([
-    entityIds.length ? db.from("entities").select("id,display_name").eq("workspace_id", agent.workspace_id).in("id", entityIds) : { data: [], error: null },
+    entityIds.length ? db.from("entities").select("id,display_name").eq("workspace_id", agent.workspace_id).in("id", entityIds).in("visibility", ["public", "internal"]) : { data: [], error: null },
     sourceIds.length ? db.from("sources").select("id,title,url").eq("workspace_id", agent.workspace_id).in("id", sourceIds).in("access_level", ["public", "internal"]) : { data: [], error: null }
   ]);
   const entities = ensureNoError(entitiesResult) ?? [];
@@ -734,7 +718,28 @@ async function searchMarketOpportunities(db: SupabaseClient, agent: Authenticate
   if (args.validation_status) query = query.eq("validation_status", String(args.validation_status));
   const result = await query;
   const rows = ensureNoError(result) ?? [];
-  return { rows, page: { limit, offset, returned: rows.length, total: result.count ?? null, has_more: result.count == null ? rows.length === limit : offset + rows.length < result.count } };
+  const entityIds = unique((rows as any[]).flatMap((x) => Array.isArray(x.linked_entity_ids) ? x.linked_entity_ids : []));
+  const sourceIds = unique((rows as any[]).map((x) => x.source_id));
+  const [entitiesResult, sourcesResult] = await Promise.all([
+    entityIds.length
+      ? db.from("entities").select("id,display_name,entity_type").eq("workspace_id", agent.workspace_id)
+        .in("id", entityIds).in("visibility", ["public", "internal"])
+      : { data: [], error: null },
+    sourceIds.length
+      ? db.from("sources").select("id,title,publisher,url,access_level").eq("workspace_id", agent.workspace_id)
+        .in("id", sourceIds).in("access_level", ["public", "internal"])
+      : { data: [], error: null }
+  ]);
+  const entities = ensureNoError(entitiesResult) ?? [];
+  const sources = ensureNoError(sourcesResult) ?? [];
+  return {
+    rows: (rows as any[]).map((x) => ({
+      ...x,
+      linked_entities: (entities as any[]).filter((e) => (x.linked_entity_ids || []).includes(e.id)),
+      source: (sources as any[]).find((s) => s.id === x.source_id) ?? null
+    })),
+    page: { limit, offset, returned: rows.length, total: result.count ?? null, has_more: result.count == null ? rows.length === limit : offset + rows.length < result.count }
+  };
 }
 
 async function searchSources(db: SupabaseClient, agent: AuthenticatedAgent, args: Record<string, unknown>) {
@@ -758,7 +763,7 @@ async function createResearchTask(db: SupabaseClient, agent: AuthenticatedAgent,
   if (!allowedTypes.includes(taskType)) throw new Error("unsupported_task_type");
   const summary = String(args.summary ?? "").trim().slice(0, 2000);
   if (!summary) throw new Error("task_summary_required");
-  const idempotencyKey = safeTerm(args.idempotency_key, 120);
+  const idempotencyKey = String(args.idempotency_key ?? "").trim().slice(0, 120);
   if (idempotencyKey) {
     const existing = await db.from("agent_runs").select("id,status,input_summary,created_at")
       .eq("workspace_id", agent.workspace_id).eq("agent_id", agent.agent_id)
@@ -878,6 +883,12 @@ async function executeApprovedAction(db: SupabaseClient, agent: AuthenticatedAge
 }
 
 async function executeTool(db: SupabaseClient, agent: AuthenticatedAgent, name: string, args: Record<string, unknown>) {
+  const definition = toolDefinitions.find((tool) => tool.name === name);
+  if (!definition) throw new Error("tool_not_found");
+  const writeScopes = ["tasks.create", "tasks.claim", "tasks.update", "profile.propose", "profile.apply.approved"];
+  if (writeScopes.includes(definition.scope) && agent.access_mode !== "intake") {
+    throw new Error("agent_access_mode_is_read_only");
+  }
   switch (name) {
     case "search_network": return await searchNetwork(db, agent, args);
     case "get_entity_profile": return await getEntityProfile(db, agent, args);
@@ -926,6 +937,7 @@ Deno.serve(async (req: Request) => {
     return rpcError(null, -32700, "Invalid JSON", 400);
   }
 
+  if (body?.jsonrpc !== "2.0" || typeof body?.method !== "string") return rpcError(body?.id ?? null, -32600, "Invalid JSON-RPC request.", 400);
   const id = body?.id ?? null;
   const method = String(body?.method ?? "");
   const params = body?.params && typeof body.params === "object" ? body.params : {};
