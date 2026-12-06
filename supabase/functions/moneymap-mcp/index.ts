@@ -555,23 +555,26 @@ async function getEntityProfile(db: SupabaseClient, agent: AuthenticatedAgent, a
   const sectorMap = new Map((sectors as any[]).map((x) => [x.id, x]));
   const relationshipEntityMap = new Map((relationshipEntities as any[]).map((x) => [x.id, x]));
   const interactionEntityMap = new Map((interactionEntities as any[]).map((x) => [x.id, x]));
+  const attachVisibleSource = (row: any) => {
+    const source = row.source_id ? sourceMap.get(row.source_id) ?? null : null;
+    return { ...row, source_id: source ? row.source_id : null, source };
+  };
 
   return {
     entity,
     person: ensureNoError(personResult),
     organization: ensureNoError(orgResult),
-    aliases: aliases.map((x: any) => ({ ...x, source: sourceMap.get(x.source_id) ?? null })),
+    aliases: aliases.map((x: any) => attachVisibleSource(x)),
     contacts: contacts.map((x: any) => ({
-      ...x,
-      source: sourceMap.get(x.source_id) ?? null,
+      ...attachVisibleSource(x),
       outreach_allowed: ["public_business_contact", "consented"].includes(x.permission_status)
     })),
-    key_people: keyPeople.map((x: any) => ({ ...x, source: sourceMap.get(x.source_id) ?? null })),
-    ecosystem_roles: roles.map((x: any) => ({ ...x, source: sourceMap.get(x.source_id) ?? null })),
+    key_people: keyPeople.map((x: any) => attachVisibleSource(x)),
+    ecosystem_roles: roles.map((x: any) => attachVisibleSource(x)),
     relationships: relationships.flatMap((x: any) => {
       const otherId = x.source_entity_id === entityId ? x.target_entity_id : x.source_entity_id;
       const other = relationshipEntityMap.get(otherId);
-      return other ? [{ ...x, direction: x.source_entity_id === entityId ? "outgoing" : "incoming", other_entity: other, source: sourceMap.get(x.source_id) ?? null }] : [];
+      return other ? [{ ...x, direction: x.source_entity_id === entityId ? "outgoing" : "incoming", other_entity: other, ...attachVisibleSource(x) }] : [];
     }),
     interactions: (interactions as any[]).map((x) => ({
       ...x,
@@ -582,14 +585,14 @@ async function getEntityProfile(db: SupabaseClient, agent: AuthenticatedAgent, a
     classifications: classificationLinks.map((x: any) => ({
       ...x,
       classification: (classificationRows as any[]).find((c) => c.id === x.classification_id) ?? null,
-      source: sourceMap.get(x.source_id) ?? null
+      ...attachVisibleSource(x)
     })),
-    citations: citations.map((x: any) => ({ ...x, source: sourceMap.get(x.source_id) ?? null })),
-    locations: locations.map((x: any) => ({ ...x, source: sourceMap.get(x.source_id) ?? null })),
+    citations: citations.map((x: any) => attachVisibleSource(x)),
+    locations: locations.map((x: any) => attachVisibleSource(x)),
     sectors: sectorLinks.map((x: any) => ({
-      ...x, sector: sectorMap.get(x.sector_id) ?? null, source: sourceMap.get(x.source_id) ?? null
+      ...attachVisibleSource(x), sector: sectorMap.get(x.sector_id) ?? null
     })),
-    facts: facts.map((x: any) => ({ ...x, source: sourceMap.get(x.source_id) ?? null }))
+    facts: facts.map((x: any) => attachVisibleSource(x))
   };
 }
 
@@ -614,10 +617,10 @@ async function searchEntityFacts(db: SupabaseClient, agent: AuthenticatedAgent, 
     : { data: [], error: null };
   const sources = ensureNoError(sourcesResult) ?? [];
   return {
-    rows: (rows as any[]).map((x) => ({
-      ...x,
-      source: (sources as any[]).find((s) => s.id === x.source_id) ?? null
-    })),
+    rows: (rows as any[]).map((x) => {
+      const source = (sources as any[]).find((s) => s.id === x.source_id) ?? null;
+      return { ...x, source_id: source ? x.source_id : null, source };
+    }),
     page: { limit, offset, returned: rows.length, has_more: rows.length === limit }
   };
 }
@@ -718,7 +721,8 @@ async function searchMarketSignals(db: SupabaseClient, agent: AuthenticatedAgent
       ...x,
       entity_name: (entities as any[]).find((e) => e.id === x.entity_id)?.display_name ?? null,
       entity_id: x.entity_id && visibleEntityIds.has(x.entity_id) ? x.entity_id : null,
-      source: (sources as any[]).find((s) => s.id === x.source_id) ?? null
+      source: (sources as any[]).find((s) => s.id === x.source_id) ?? null,
+      source_id: (sources as any[]).some((s) => s.id === x.source_id) ? x.source_id : null
     })),
     page: { limit, offset, returned: visibleRows.length, total: result.count ?? null, has_more: result.count == null ? visibleRows.length === limit : offset + visibleRows.length < result.count }
   };
@@ -756,6 +760,7 @@ async function searchMarketOpportunities(db: SupabaseClient, agent: Authenticate
       const { linked_entity_ids: _hiddenEntityIds, ...safeOpportunity } = x;
       return {
         ...safeOpportunity,
+        source_id: (sources as any[]).some((s) => s.id === x.source_id) ? x.source_id : null,
         linked_entities: (entities as any[]).filter((e) => (x.linked_entity_ids || []).includes(e.id)),
         source: (sources as any[]).find((s) => s.id === x.source_id) ?? null
       };
