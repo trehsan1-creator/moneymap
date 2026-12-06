@@ -18,6 +18,20 @@ function originAllowed(req: Request): boolean {
   return !req.headers.get("origin");
 }
 
+function decodeHeaderValue(value: string): string {
+  const prefix = "=?base64?";
+  const suffix = "?=";
+  if (value.startsWith(prefix) && value.endsWith(suffix)) {
+    try {
+      const decoded = atob(value.slice(prefix.length, -suffix.length));
+      return new TextDecoder().decode(Uint8Array.from(decoded, (char) => char.charCodeAt(0)));
+    } catch {
+      return "";
+    }
+  }
+  return value;
+}
+
 type AuthenticatedAgent = {
   workspace_id: string;
   agent_id: string;
@@ -833,7 +847,7 @@ async function proposeEntityUpdate(db: SupabaseClient, agent: AuthenticatedAgent
   const entityId = String(args.target_entity_id ?? "");
   const actionType = String(args.action_type ?? "");
   const payload = args.proposed_payload && typeof args.proposed_payload === "object" && !Array.isArray(args.proposed_payload)
-    ? args.proposed_payload : null;
+    ? args.proposed_payload as Record<string, unknown> : null;
   const allowedActions = ["create_entity", "add_key_person", "add_ecosystem_role", "link_source", "add_entity_fact"];
   if (!taskId || !payload || !allowedActions.includes(actionType)) throw new Error("invalid_proposal");
   if (actionType === "create_entity" && entityId) throw new Error("new_entity_proposal_must_not_include_target_entity_id");
