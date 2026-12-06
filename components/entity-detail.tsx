@@ -6,6 +6,8 @@ import {createClient} from "@/lib/supabase/client";
 import {WORKSPACE_ID,RELATIONSHIP_LABELS} from "@/lib/constants";
 import {countryName,formatDate} from "@/lib/format";
 import {LoadingState,PageHeader,Pill} from "@/components/ui";
+import {useAuth} from "@/components/auth/auth-provider";
+import {PartnerProfilePanel} from "@/components/partner-profile";
 const FACT_TITLES:Record<string,string>={
  amin_professional_legal_role:"حرفه حقوقی",amin_chamber_role:"سمت در اتاق بازرگانی",amin_legal_commercial_institute:"مؤسسه حقوقی و بازرگانی",
  amin_estimated_afghan_trader_network:"برآورد اندازه شبکه تجار افغانستانی",amin_reported_board_relationship:"ارتباط کاری با هیئت‌مدیره",
@@ -24,7 +26,7 @@ function displayValue(value:any):string{
  return String(value);
 }
 export function EntityDetail({entityId}:{entityId:string}){
- const supabase=createClient();const [data,setData]=useState<any>(null);const [loading,setLoading]=useState(true);const [error,setError]=useState("");
+ const supabase=createClient();const {membership}=useAuth();const [data,setData]=useState<any>(null);const [loading,setLoading]=useState(true);const [error,setError]=useState("");
  useEffect(()=>{let active=true;async function load(){
   const db=supabase as any;
   const [entityRes,personRes,orgRes,factsRes,relationsRes,sectorLinksRes,classLinksRes,locationsRes]=await Promise.all([
@@ -61,6 +63,9 @@ export function EntityDetail({entityId}:{entityId:string}){
  const {entity,person,organization,facts,relations,sectorLinks,classLinks,locations,others,sectors,classifications,sources}=data;
  const otherMap=new Map(others.map((x:any)=>[x.id,x])),sectorMap=new Map(sectors.map((x:any)=>[x.id,x])),classMap=new Map(classifications.map((x:any)=>[x.id,x])),sourceMap=new Map(sources.map((x:any)=>[x.id,x]));
  const isPerson=entity.entity_type==="person";
+ const partnerProfileFact=facts.find((f:any)=>f.fact_key==="partner_profile")||null;
+ const otherFacts=facts.filter((f:any)=>f.fact_key!=="partner_profile");
+ const canEditPartnerProfile=membership?.status==="active"&&["owner","admin","editor"].includes(membership.role);
  return <>
   <PageHeader eyebrow="پرونده شبکه تجاری" title={entity.display_name} description={isPerson?(person?.professional_title||"پروفایل شخص"):(organization?.organization_type==="chamber"?"اتاق بازرگانی":"پروفایل سازمان")} actions={<Link href="/entities" className="btn btn-secondary"><ArrowRight size={15}/>بازگشت به دایرکتوری</Link>}/>
   <div className="notice notice-warning" style={{marginBottom:16}}><ShieldAlert size={16} style={{verticalAlign:"middle",marginLeft:6}}/>اطلاعات اولیه این پرونده از گفته‌های مالک پروژه ثبت شده و هنوز تأیید مستقل نشده است. وضعیت هر گزاره را جداگانه بررسی کن.</div>
@@ -86,6 +91,7 @@ export function EntityDetail({entityId}:{entityId:string}){
     </div>
    </section>
   </div>
+  <PartnerProfilePanel fact={partnerProfileFact} entityId={entity.id} entityName={entity.display_name} source={partnerProfileFact?.source_id?sourceMap.get(partnerProfileFact.source_id):null} canEdit={canEditPartnerProfile} onSaved={()=>window.location.reload()}/>
   <div className="content-grid" style={{marginTop:16}}>
    <section className="section-card">
     <div className="section-head"><div><h2 className="section-title">روابط در شبکه</h2><p className="section-subtitle">{relations.length.toLocaleString("fa-IR")} ارتباط ثبت‌شده</p></div><Network size={18} color="#167c72"/></div>
@@ -97,8 +103,8 @@ export function EntityDetail({entityId}:{entityId:string}){
    </section>
   </div>
   <section className="section-card" style={{marginTop:16}}>
-   <div className="section-head"><div><h2 className="section-title">اطلاعات و شواهد ثبت‌شده</h2><p className="section-subtitle">{facts.length.toLocaleString("fa-IR")} گزاره با منشأ اطلاعات و وضعیت بررسی</p></div><FileText size={18} color="#167c72"/></div>
-   {facts.length?<div className="insight-list">{facts.map((f:any)=>{const src:any=sourceMap.get(f.source_id);return <div className="fact-card" key={f.id}>
+   <div className="section-head"><div><h2 className="section-title">اطلاعات و شواهد ثبت‌شده</h2><p className="section-subtitle">{otherFacts.length.toLocaleString("fa-IR")} گزاره با منشأ اطلاعات و وضعیت بررسی</p></div><FileText size={18} color="#167c72"/></div>
+   {otherFacts.length?<div className="insight-list">{otherFacts.map((f:any)=>{const src:any=sourceMap.get(f.source_id);return <div className="fact-card" key={f.id}>
     <div className="fact-head"><strong>{FACT_TITLES[f.fact_key]||f.fact_key}</strong><div style={{display:"flex",gap:6,flexWrap:"wrap"}}><Pill tone="amber">تأییدنشده</Pill>{f.visibility==="confidential"?<Pill tone="red">محرمانه</Pill>:null}</div></div>
     <p className="fact-value">{displayValue(f.value_json)}</p>
     {f.notes?<p className="fact-note">{f.notes}</p>:null}
