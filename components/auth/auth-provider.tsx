@@ -11,8 +11,8 @@ export function AuthProvider({children}:{children:React.ReactNode}) {
   const [loading,setLoading]=useState(true); const [membershipLoading,setMembershipLoading]=useState(false);
   useEffect(()=>{
     let alive=true;
-    supabase.auth.getUser().then(({data})=>{if(alive){setUser(data.user??null);setLoading(false);}}).catch(()=>{if(alive)setLoading(false);});
-    const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{setUser(session?.user??null);setLoading(false);});
+    supabase.auth.getUser().then((result:any)=>{if(alive){setUser(result.data.user??null);setLoading(false);}}).catch(()=>{if(alive)setLoading(false);});
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((_event:any,session:any)=>{setUser(session?.user??null);setLoading(false);});
     return ()=>{alive=false;subscription.unsubscribe();};
   },[supabase]);
   const refreshMembership=useCallback(async()=>{
