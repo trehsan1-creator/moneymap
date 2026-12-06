@@ -307,7 +307,7 @@ async function searchNetwork(db: SupabaseClient, agent: AuthenticatedAgent, args
       db.from("entities").select("id").eq("workspace_id", agent.workspace_id).eq("status", "active")
         .in("visibility", ["public", "internal"]).ilike("display_name", `%${term}%`),
       db.from("entity_aliases").select("entity_id").eq("workspace_id", agent.workspace_id)
-        .ilike("alias", `%${term}%`),
+        .in("visibility", ["public", "internal"]).ilike("alias", `%${term}%`),
       db.from("entity_key_people").select("entity_id").eq("workspace_id", agent.workspace_id)
         .in("visibility", ["public", "internal"]).ilike("person_name", `%${term}%`),
       db.from("entity_ecosystem_roles").select("entity_id").eq("workspace_id", agent.workspace_id)
@@ -569,7 +569,10 @@ async function getEntityProfile(db: SupabaseClient, agent: AuthenticatedAgent, a
       ...attachVisibleSource(x),
       outreach_allowed: ["public_business_contact", "consented"].includes(x.permission_status)
     })),
-    key_people: keyPeople.map((x: any) => attachVisibleSource(x)),
+    key_people: keyPeople.map((x: any) => ({
+      ...attachVisibleSource(x),
+      person_entity_id: x.person_entity_id && relationshipEntityMap.has(x.person_entity_id) ? x.person_entity_id : null
+    })),
     ecosystem_roles: roles.map((x: any) => attachVisibleSource(x)),
     relationships: relationships.flatMap((x: any) => {
       const otherId = x.source_entity_id === entityId ? x.target_entity_id : x.source_entity_id;
