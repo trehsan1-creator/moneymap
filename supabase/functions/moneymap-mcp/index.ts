@@ -10,6 +10,8 @@ const BASE_HEADERS = {
   "Cache-Control": "no-store"
 };
 
+function requestHeaders(_req: Request): Headers { return new Headers(BASE_HEADERS); }
+
 function originAllowed(req: Request): boolean {
   // This gateway is server-to-server. Browser origins are rejected by default
   // to prevent DNS-rebinding and accidental credential exposure.
