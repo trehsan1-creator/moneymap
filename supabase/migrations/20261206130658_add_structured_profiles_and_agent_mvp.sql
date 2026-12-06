@@ -7,7 +7,7 @@ create table if not exists public.entity_key_people (
   entity_id uuid not null,
   person_entity_id uuid,
   person_name text not null check (length(btrim(person_name)) > 0),
-  normalized_name text generated always as (lower(regexp_replace(btrim(person_name), '\\s+', ' ', 'g'))) stored,
+  normalized_name text generated always as (lower(regexp_replace(btrim(person_name), '\s+', ' ', 'g'))) stored,
   role_title text,
   source_id uuid,
   verification_status text not null default 'unverified'
@@ -191,8 +191,8 @@ insert into public.entity_key_people (
 select
   f.workspace_id,
   f.entity_id,
-  btrim(regexp_replace(person.item, '\\s*\\([^)]*\\)\\s*$', '')),
-  nullif(btrim(substring(person.item from '\\(([^()]*)\\)\\s*$')), ''),
+  btrim(regexp_replace(person.item, '\s*\([^)]*\)\s*$', '')),
+  nullif(btrim(substring(person.item from '\(([^()]*)\)\s*$')), ''),
   f.source_id,
   f.verification_status,
   f.confidence,
