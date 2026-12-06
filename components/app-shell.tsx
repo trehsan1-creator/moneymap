@@ -1,14 +1,14 @@
 "use client";
 import Link from "next/link";
 import {usePathname,useRouter} from "next/navigation";
-import {BriefcaseBusiness,Home,Layers3,LogOut,MapPinned,Network,Search,Settings,Users,Bell} from "lucide-react";
+import {BookOpen,BriefcaseBusiness,Home,Layers3,LogOut,MapPinned,Network,Search,Settings,Users,Bell} from "lucide-react";
 import {useAuth} from "@/components/auth/auth-provider";
 const items=[
  {href:"/",label:"نمای کلی",icon:Home},{href:"/entities",label:"اشخاص و شرکت‌ها",icon:Users},{href:"/network",label:"شبکه ارتباطات",icon:Network},
- {href:"/map",label:"نقشه جغرافیایی",icon:MapPinned},{href:"/opportunities",label:"بازار و فرصت‌ها",icon:BriefcaseBusiness},{href:"/sectors",label:"حوزه‌های تجاری",icon:Layers3},{href:"/settings",label:"تنظیمات",icon:Settings},
+ {href:"/map",label:"نقشه جغرافیایی",icon:MapPinned},{href:"/opportunities",label:"بازار و فرصت‌ها",icon:BriefcaseBusiness},{href:"/sectors",label:"حوزه‌های تجاری",icon:Layers3},{href:"/sources",label:"یادداشت‌ها و منابع",icon:BookOpen},{href:"/settings",label:"تنظیمات",icon:Settings},
 ];
 export function AppShell({children}:{children:React.ReactNode}){
- const pathname=usePathname();const router=useRouter();const {user,signOut}=useAuth();const active=items.find((x)=>x.href===pathname)?.label||"MoneyMap";
+ const pathname=usePathname();const router=useRouter();const {user,signOut}=useAuth();const active=items.find((x)=>x.href===pathname||(x.href!=="/"&&pathname.startsWith(x.href+"/")))?.label||"MoneyMap";
  const mobileItems=items.filter((x)=>["/","/entities","/network","/map","/opportunities"].includes(x.href));
  return <div className="app-shell">
   <aside className="sidebar"><Link href="/" className="brand-lockup"><div className="brand-mark"><Network size={22}/></div><div><div className="brand-name">MoneyMap</div><div className="brand-subtitle">Business Network Intelligence</div></div></Link>
