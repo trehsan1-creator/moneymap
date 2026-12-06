@@ -106,7 +106,7 @@ Per-Telegram-user granular permissions inside MoneyMap are not yet synchronized.
 
 ## Current implementation status
 
-- MoneyMap MCP Edge Function is deployed and ACTIVE (version 5).
+- MoneyMap MCP Edge Function is deployed and ACTIVE (version 6).
 - The gateway uses the `2026-07-28` MCP protocol and dedicated hashed API-key authentication.
 - One active hashed credential is issued for `muse.ai`; its one-time bearer value was delivered to the owner in the current chat. The token prefix is `mmk_e2fedad9b9a2` and it expires 2027-01-05 UTC. The plaintext key is never stored in the database.
 - Structured profile tables and agent task/approval tables are deployed.
