@@ -1,6 +1,6 @@
 # MoneyMap — Project State / Handoff
 
-Last updated: 2026-12-06 13:50 UTC
+Last updated: 2026-12-06 13:55 UTC
 
 ## Source of truth
 - Repository: https://github.com/trehsan1-creator/moneymap
@@ -71,8 +71,8 @@ The repository contains matching migration files for these changes. Older histor
 - Added Agent Center task creation, task history, pending proposal review and execution log display.
 - Added responsive structured profile editors and permission-aware delete controls.
 - MoneyMap GitHub Actions TypeScript check and production build passed.
-- Vercel Preview deployment is READY: https://moneymap-1rsvhuywg-atifarzam.vercel.app
-- Preview branch: `feat/structured-profile-agent-mvp`; commit: `be13c9d627415380faf1498b204b64170a238e49`.
+- Vercel Preview deployment is READY: https://moneymap-328ts5ipy-atifarzam.vercel.app
+- Preview branch: `feat/structured-profile-agent-mvp`; commit: `02e75ba4deed5b793ef726fce5fe2bd30ffaf97c`.
 - The preview is Vercel-protected. Open it while signed into the owner's Vercel account. It uses the isolated `money-map-qa` workspace, not the production workspace.
 - The existing Vercel production project is not Git-linked; the production panel has not been redeployed.
 - PR #2 is open; it has not been merged.
