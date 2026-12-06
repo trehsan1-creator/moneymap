@@ -73,3 +73,27 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}a{color:inherit;
 .source-publisher{margin:7px 0 12px;color:var(--muted);font-size:12px}
 .source-notes{margin:0 0 12px;font-size:13px;line-height:2;color:var(--ink);white-space:pre-wrap}
 @media(max-width:760px){.source-list{grid-template-columns:1fr}}
+
+
+.structured-fields-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+.structured-field-panel{min-width:0;padding:14px;border:1px solid var(--line);border-radius:15px;background:#fbfcfd}
+.structured-field-heading{display:flex;align-items:center;gap:9px;color:var(--brand);margin-bottom:13px}
+.structured-field-heading>div{min-width:0}
+.structured-field-heading strong{display:block;color:var(--ink);font-size:12px}
+.structured-field-heading span{display:block;color:var(--muted);font-size:10px}
+.structured-row-list{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.structured-data-row{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:10px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.structured-row-main{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.structured-row-main strong{font-size:11px}
+.structured-row-main span,.structured-row-main small{font-size:10px;color:var(--muted);overflow-wrap:anywhere;line-height:1.8}
+.structured-row-main .pill{width:max-content}
+.structured-row-actions{display:flex;gap:5px;flex-shrink:0}
+.structured-row-actions .icon-button{width:32px;height:32px}
+.structured-add-form,.structured-edit-form{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--line)}
+.structured-add-form .btn{width:100%}
+.structured-actions{display:flex;gap:8px}
+.structured-actions .btn{flex:1}
+.structured-footnote{font-size:10px;color:var(--muted);margin:14px 2px 0;line-height:1.9}
+.citation-number{color:var(--brand-dark);font-variant-numeric:tabular-nums}
+@media(max-width:1100px){.structured-fields-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.structured-fields-grid{grid-template-columns:1fr}}
