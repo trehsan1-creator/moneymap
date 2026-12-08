@@ -55,11 +55,11 @@ The repository contains matching migration files for these changes. Older histor
 - Current external agent client: AppuBot (not Muse).
 - Production agent identity: `appubot.ai`, display name `AppuBot — MoneyMap`, workspace-scoped, `access_mode=intake`, 11 allowed scopes.
 - Legacy `muse.ai` registry identity remains for history, but its production credentials have been revoked. Do not configure AppuBot with Muse credentials.
-- MCP Edge Function: `moneymap-mcp`, status ACTIVE, deployed version 7.
+- MCP Edge Function: `moneymap-mcp`, status ACTIVE, deployed version 8.
 - Endpoint: `https://vybnumkdodmxzyeugbuz.supabase.co/functions/v1/moneymap-mcp`
 - Transport: Streamable HTTP, stateless.
 - Protocol compatibility:
-  - Standard MCP `2025-06-18` handshake for AppuBot (initialize → notifications/initialized → tools/list → tools/call).
+  - Standard MCP `2025-11-25` handshake for AppuBot (initialize → notifications/initialized → tools/list → tools/call).
   - Existing MoneyMap custom `2026-07-28` protocol contract retained for previous clients.
 - Authentication: `Authorization: Bearer <APPUBOT_MONEYMAP_TOKEN>`; only SHA-256 token hashes are stored in `public.agent_credentials`.
 - Active AppuBot credential prefix: `mmk_d6dc706e995d`; expires 2027-01-07 UTC. Hash verified against the issued token; plaintext is not stored in Git or the database.
@@ -113,3 +113,11 @@ The repository contains matching migration files for these changes. Older histor
 
 ## Continuation instruction
 At the start of a new chat, read this file first, inspect the latest branch commits, Supabase migrations and Edge Function version, then continue from the remaining work. Confirm AppuBot's live MCP handshake and tool call before claiming connectivity; do not assume the Telegram bridge is deployed.
+
+
+## AppuBot MCP compatibility correction (2026-12-08)
+
+- AppuBot desktop pins `@modelcontextprotocol/sdk` 1.32.1. Its default protocol version is `2025-11-25`, not `2025-06-18`.
+- An initial v7 compatibility attempt targeted the wrong protocol version and caused the gateway to reject AppuBot's `initialize` request for missing `Mcp-Method`.
+- Fixed in Edge Function v8 and commit `87d0a939c317f421dfb196c459027df19db45348`: AppuBot mode now recognizes `2025-11-25`; no `Mcp-Method` / `Mcp-Name` requirement is imposed on the 2025 handshake.
+- The deployment is ACTIVE. Runtime handshake and tool-call verification still require AppuBot to retry; the credential's `last_used_at` has not yet been observed after the fix.
