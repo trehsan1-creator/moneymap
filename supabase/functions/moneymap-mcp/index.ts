@@ -2,7 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 
 const PROTOCOL_VERSION = "2026-07-28";
-const APPUBOT_PROTOCOL_VERSION = "2025-06-18";
+const APPUBOT_PROTOCOL_VERSION = "2025-11-25";
 const BASE_HEADERS = {
   "Access-Control-Allow-Headers": "authorization, x-api-key, apikey, content-type, mcp-protocol-version, mcp-method, mcp-name",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -981,7 +981,7 @@ Deno.serve(async (req: Request) => {
   const bodyName = String(params.name ?? "");
   const headerName = decodeHeaderValue(req.headers.get("mcp-name") ?? "");
 
-  // AppuBot currently speaks the standard MCP 2025-06-18 initialization/session
+  // AppuBot's pinned MCP SDK 1.32.1 uses the standard MCP 2025-11-25 initialization/session
   // flow. Keep the existing 2026-07-28 stateless gateway contract for other clients.
   const appuBotMode = headerVersion === APPUBOT_PROTOCOL_VERSION ||
     (method === "initialize" && String(params.protocolVersion ?? "") === APPUBOT_PROTOCOL_VERSION);
