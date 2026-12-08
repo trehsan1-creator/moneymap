@@ -1,6 +1,8 @@
-# MoneyMap ↔ Muse ↔ Telegram — Integration Contract
+# Legacy MoneyMap ↔ Muse ↔ Telegram Integration Contract
 
-Last updated: 2026-12-06
+> **ARCHIVED / SUPERSEDED (2026-12-08):** The active MCP client is now AppuBot, not Muse. Do not use the old Muse bearer key or configure a new Muse connector. Follow [APPUBOT_MONEYMAP_SETUP_FA.md](./APPUBOT_MONEYMAP_SETUP_FA.md). The MoneyMap gateway now supports AppuBot's standard MCP 2025-06-18 handshake and retains the legacy 2026-07-28 contract.
+
+Last updated: 2026-12-08
 
 ## Architecture
 
@@ -106,14 +108,13 @@ Per-Telegram-user granular permissions inside MoneyMap are not yet synchronized.
 
 ## Current implementation status
 
-- MoneyMap MCP Edge Function is deployed and ACTIVE (version 6).
-- The gateway uses the `2026-07-28` MCP protocol and dedicated hashed API-key authentication.
-- One active hashed credential is issued for `muse.ai`; its one-time bearer value was delivered to the owner in the current chat. The token prefix is `mmk_e2fedad9b9a2` and it expires 2027-01-05 UTC. The plaintext key is never stored in the database.
-- Structured profile tables and agent task/approval tables are deployed.
-- Agent Center and structured profile UI are implemented on `feat/structured-profile-agent-mvp`.
-- MoneyMap TypeScript check and production build passed in GitHub Actions.
-- Bot security/intake changes are implemented on `feat/moneymap-bridge-security`; its smoke tests passed in GitHub Actions.
-- Neither feature branch has been merged or deployed to the live panel/bot.
-- The Muse runtime has not yet been configured with the endpoint and bearer key. Until that is done, tasks created from the panel remain queued.
-- Vercel Preview is READY at https://moneymap-1rsvhuywg-atifarzam.vercel.app and uses the isolated `money-map-qa` workspace. Production and development retain the production workspace ID.
-- This gateway provides database tools and task/approval infrastructure; it is not itself an LLM or web-research engine. Muse remains responsible for reasoning and external research.
+- MoneyMap MCP Edge Function is deployed and ACTIVE (version 7).
+- Current client: AppuBot; production agent identity: `appubot.ai`; the old production Muse credential has been revoked.
+- AppuBot uses standard Streamable HTTP MCP protocol `2025-06-18`; the gateway also retains the prior `2026-07-28` custom client contract.
+- The AppuBot Bearer credential is stored only as a SHA-256 hash in Supabase; its plaintext was issued once to the owner in the chat. Configure it only in AppuBot → Settings → Apps.
+- The AppuBot connector has not yet been added on the owner's computer. A successful live AppuBot tool call has not yet been recorded.
+- Setup instructions: [APPUBOT_MONEYMAP_SETUP_FA.md](./APPUBOT_MONEYMAP_SETUP_FA.md).
+- Structured profile tables and Agent Center task/approval tables are deployed.
+- MoneyMap Agent Center and structured profile UI changes are merged to `main`; the main panel is at https://money-map-panel.vercel.app.
+- Farzam Bot v2 security/intake changes are merged to `main` but the live Telegram bot has not yet been deployed or tested end-to-end.
+- The gateway provides database tools and task/approval infrastructure; it is not itself an LLM or web-research engine. AppuBot's selected agent remains responsible for reasoning and external research.
