@@ -55,7 +55,7 @@
 
 ## پروتکل
 
-AppuBot در نسخه فعلی کلاینت MCP از handshake استاندارد `2025-06-18` استفاده می‌کند. MoneyMap MCP v7 این پروتکل را برای AppuBot پشتیبانی می‌کند و قرارداد قدیمی‌تر اختصاصی `2026-07-28` را نیز برای کلاینت‌های قبلی نگه می‌دارد.
+AppuBot در نسخه فعلی کلاینت MCP از handshake استاندارد `2025-11-25` استفاده می‌کند. MoneyMap MCP v8 این پروتکل را برای AppuBot پشتیبانی می‌کند و قرارداد قدیمی‌تر اختصاصی `2026-07-28` را نیز برای کلاینت‌های قبلی نگه می‌دارد.
 
 AppuBot درخواست‌های استاندارد زیر را ارسال می‌کند:
 - `initialize`
@@ -102,3 +102,8 @@ AppuBot درخواست‌های استاندارد زیر را ارسال می�
 - از انتشار کلید در Telegram، prompt، کد یا Git خودداری کنید.
 - برای تست اولیه از جست‌وجوی فقط‌خواندنی استفاده کنید.
 - کلید AppuBot با Agent جداگانه `appubot.ai` در Workspace اصلی MoneyMap ثبت شده است.
+
+
+## Compatibility fix (2026-12-08)
+
+AppuBot's desktop package pins `@modelcontextprotocol/sdk` 1.32.1, whose default protocol revision is `2025-11-25`. The first compatibility build mistakenly targeted `2025-06-18`, which caused the server to treat AppuBot's `initialize` request as the legacy custom protocol and reject the missing `Mcp-Method` header. Edge Function v8 now recognizes the exact `2025-11-25` handshake and does not require the 2026-only `Mcp-Method` / `Mcp-Name` headers for this legacy initialization flow. The gateway retains the `2026-07-28` path for newer clients.
