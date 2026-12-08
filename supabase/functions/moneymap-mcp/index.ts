@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 
 const PROTOCOL_VERSION = "2026-07-28";
+const APPUBOT_PROTOCOL_VERSION = "2025-06-18";
 const BASE_HEADERS = {
   "Access-Control-Allow-Headers": "authorization, x-api-key, apikey, content-type, mcp-protocol-version, mcp-method, mcp-name",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -190,8 +191,8 @@ function jsonResponse(body: unknown, status = 200, headers?: HeadersInit): Respo
   return new Response(JSON.stringify(body), { status, headers: responseHeaders });
 }
 
-function rpcError(id: unknown, code: number, message: string, status = 200, data?: unknown): Response {
-  return jsonResponse({ jsonrpc: "2.0", id: id ?? null, error: { code, message, ...(data === undefined ? {} : { data }) } }, status);
+function rpcError(id: unknown, code: number, message: string, status = 200, data?: unknown, headers?: HeadersInit): Response {
+  return jsonResponse({ jsonrpc: "2.0", id: id ?? null, error: { code, message, ...(data === undefined ? {} : { data }) } }, status, headers);
 }
 
 function getAdminClient(): SupabaseClient {
@@ -967,67 +968,115 @@ Deno.serve(async (req: Request) => {
     return rpcError(null, -32700, "Invalid JSON", 400);
   }
 
-  if (body?.jsonrpc !== "2.0" || typeof body?.method !== "string") return rpcError(body?.id ?? null, -32600, "Invalid JSON-RPC request.", 400);
+  if (body?.jsonrpc !== "2.0" || typeof body?.method !== "string") {
+    return rpcError(body?.id ?? null, -32600, "Invalid JSON-RPC request.", 400);
+  }
+
   const id = body?.id ?? null;
   const method = String(body?.method ?? "");
   const params = body?.params && typeof body.params === "object" ? body.params : {};
   const meta = params?._meta && typeof params._meta === "object" ? params._meta : {};
-  const requestedVersion = String(meta["io.modelcontextprotocol/protocolVersion"] ?? "");
   const headerVersion = req.headers.get("mcp-protocol-version") ?? "";
   const headerMethod = req.headers.get("mcp-method") ?? "";
   const bodyName = String(params.name ?? "");
   const headerName = decodeHeaderValue(req.headers.get("mcp-name") ?? "");
 
-  if (!method || !headerMethod || headerMethod !== method) {
-    return rpcError(id, -32020, "Header mismatch: Mcp-Method is missing or does not match the JSON-RPC method.", 400);
-  }
-  if (!headerVersion || !requestedVersion || headerVersion !== requestedVersion) {
-    return rpcError(id, -32020, "Header mismatch: MCP-Protocol-Version is missing or does not match request metadata.", 400);
-  }
-  if (requestedVersion !== PROTOCOL_VERSION) {
-    return rpcError(id, -32022, "Unsupported protocol version", 400, {
-      supported: [PROTOCOL_VERSION],
-      requested: requestedVersion
-    });
-  }
-  if (!meta["io.modelcontextprotocol/clientInfo"] || !meta["io.modelcontextprotocol/clientCapabilities"]) {
-    return rpcError(id, -32602, "Request metadata must include clientInfo and clientCapabilities.", 400);
-  }
-  if (method === "tools/call" && (!headerName || headerName !== bodyName)) {
-    return rpcError(id, -32020, "Header mismatch: Mcp-Name is missing or does not match params.name.", 400);
-  }
+  // AppuBot currently speaks the standard MCP 2025-06-18 initialization/session
+  // flow. Keep the existing 2026-07-28 stateless gateway contract for other clients.
+  const appuBotMode = headerVersion === APPUBOT_PROTOCOL_VERSION ||
+    (method === "initialize" && String(params.protocolVersion ?? "") === APPUBOT_PROTOCOL_VERSION);
+  const responseProtocol = appuBotMode ? APPUBOT_PROTOCOL_VERSION : PROTOCOL_VERSION;
+  const responseHeaders = { "MCP-Protocol-Version": responseProtocol };
+  const respond = (payload: unknown, status = 200) => jsonResponse(payload, status, responseHeaders);
+  const fail = (requestId: unknown, code: number, message: string, status = 200, data?: unknown) =>
+    rpcError(requestId, code, message, status, data, responseHeaders);
+  const acknowledgeNotification = () => new Response(null, {
+    status: 202,
+    headers: new Headers({ ...BASE_HEADERS, ...responseHeaders })
+  });
 
-  if (method.startsWith("notifications/") && id === null) {
-    return new Response(null, { status: 202, headers: requestHeaders(req) });
-  }
-
-  if (method === "server/discover") {
-    return jsonResponse({
-      jsonrpc: "2.0",
-      id,
-      result: {
-        protocolVersions: [PROTOCOL_VERSION],
-        capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "MoneyMap MCP", version: "1.1.0" },
-        instructions: "Use source-backed MoneyMap data. Respect visibility and contact permission states. Never present unverified facts as confirmed. Claim a task before executing it. Propose writes and wait for owner/admin approval."
+  if (appuBotMode) {
+    if (method === "initialize") {
+      const requested = String(params.protocolVersion ?? "");
+      if (requested !== APPUBOT_PROTOCOL_VERSION) {
+        return fail(id, -32022, "Unsupported protocol version", 400, {
+          supported: [APPUBOT_PROTOCOL_VERSION, PROTOCOL_VERSION],
+          requested
+        });
       }
-    });
+      if (!params.clientInfo || !params.capabilities) {
+        return fail(id, -32602, "Initialize requires clientInfo and capabilities.", 400);
+      }
+      return respond({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          protocolVersion: APPUBOT_PROTOCOL_VERSION,
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: "MoneyMap MCP", version: "1.1.0" },
+          instructions: "Use source-backed MoneyMap data. Respect visibility and contact permission states. Never present unverified facts as confirmed. Claim a task before executing it. Propose writes and wait for owner/admin approval."
+        }
+      });
+    }
+
+    if (headerVersion !== APPUBOT_PROTOCOL_VERSION) {
+      return fail(id, -32020, "MCP-Protocol-Version header is missing or unsupported.", 400);
+    }
+    if (method.startsWith("notifications/") && id === null) return acknowledgeNotification();
+    if (!["ping", "tools/list", "tools/call"].includes(method)) {
+      return fail(id, -32601, "Method not found", 404);
+    }
+  } else {
+    const requestedVersion = String(meta["io.modelcontextprotocol/protocolVersion"] ?? "");
+
+    if (!method || !headerMethod || headerMethod !== method) {
+      return fail(id, -32020, "Header mismatch: Mcp-Method is missing or does not match the JSON-RPC method.", 400);
+    }
+    if (!headerVersion || !requestedVersion || headerVersion !== requestedVersion) {
+      return fail(id, -32020, "Header mismatch: MCP-Protocol-Version is missing or does not match request metadata.", 400);
+    }
+    if (requestedVersion !== PROTOCOL_VERSION) {
+      return fail(id, -32022, "Unsupported protocol version", 400, {
+        supported: [PROTOCOL_VERSION, APPUBOT_PROTOCOL_VERSION],
+        requested: requestedVersion
+      });
+    }
+    if (!meta["io.modelcontextprotocol/clientInfo"] || !meta["io.modelcontextprotocol/clientCapabilities"]) {
+      return fail(id, -32602, "Request metadata must include clientInfo and clientCapabilities.", 400);
+    }
+    if (method === "tools/call" && (!headerName || headerName !== bodyName)) {
+      return fail(id, -32020, "Header mismatch: Mcp-Name is missing or does not match params.name.", 400);
+    }
+    if (method.startsWith("notifications/") && id === null) return acknowledgeNotification();
+
+    if (method === "server/discover") {
+      return respond({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          protocolVersions: [PROTOCOL_VERSION, APPUBOT_PROTOCOL_VERSION],
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: "MoneyMap MCP", version: "1.1.0" },
+          instructions: "Use source-backed MoneyMap data. Respect visibility and contact permission states. Never present unverified facts as confirmed. Claim a task before executing it. Propose writes and wait for owner/admin approval."
+        }
+      });
+    }
   }
 
-  if (method === "ping") return jsonResponse({ jsonrpc: "2.0", id, result: {} });
+  if (method === "ping") return respond({ jsonrpc: "2.0", id, result: {} });
 
   if (method === "tools/list") {
     const tools = toolDefinitions
       .filter((tool) => agent.allowed_scopes.includes(tool.scope))
       .map(({ scope: _scope, ...tool }) => tool);
-    return jsonResponse({ jsonrpc: "2.0", id, result: { tools } });
+    return respond({ jsonrpc: "2.0", id, result: { tools } });
   }
 
   if (method === "tools/call") {
     const toolName = bodyName;
     const tool = toolDefinitions.find((item) => item.name === toolName);
     if (!tool || !agent.allowed_scopes.includes(tool.scope)) {
-      return jsonResponse({
+      return respond({
         jsonrpc: "2.0", id,
         result: { content: [{ type: "text", text: "این ابزار برای این Agent مجاز نیست." }], isError: true }
       });
@@ -1037,20 +1086,20 @@ Deno.serve(async (req: Request) => {
     const started = Date.now();
     try {
       const result = await executeTool(db, agent, toolName, args);
-      await logToolCall(db, agent, toolName, id, args, "OK", Date.now() - started, `${toolName} completed`);
-      return jsonResponse({
+      await logToolCall(db, agent, toolName, id, args, "OK", Date.now() - started, toolName + " completed");
+      return respond({
         jsonrpc: "2.0", id,
         result: { content: [{ type: "text", text: JSON.stringify(result) }], isError: false }
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : "tool_execution_failed";
       await logToolCall(db, agent, toolName, id, args, "ERROR", Date.now() - started, undefined, message);
-      return jsonResponse({
+      return respond({
         jsonrpc: "2.0", id,
         result: { content: [{ type: "text", text: message }], isError: true }
       });
     }
   }
 
-  return rpcError(id, -32601, "Method not found", 404);
+  return fail(id, -32601, "Method not found", 404);
 });
