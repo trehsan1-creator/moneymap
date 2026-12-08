@@ -1,6 +1,6 @@
 # Legacy MoneyMap ↔ Muse ↔ Telegram Integration Contract
 
-> **ARCHIVED / SUPERSEDED (2026-12-08):** The active MCP client is now AppuBot, not Muse. Do not use the old Muse bearer key or configure a new Muse connector. Follow [APPUBOT_MONEYMAP_SETUP_FA.md](./APPUBOT_MONEYMAP_SETUP_FA.md). The MoneyMap gateway now supports AppuBot's standard MCP 2025-06-18 handshake and retains the legacy 2026-07-28 contract.
+> **ARCHIVED / SUPERSEDED (2026-12-08):** The active MCP client is now AppuBot, not Muse. Do not use the old Muse bearer key or configure a new Muse connector. Follow [APPUBOT_MONEYMAP_SETUP_FA.md](./APPUBOT_MONEYMAP_SETUP_FA.md). The MoneyMap gateway now supports AppuBot's standard MCP 2025-11-25 handshake and retains the legacy 2026-07-28 contract.
 
 Last updated: 2026-12-08
 
@@ -110,7 +110,7 @@ Per-Telegram-user granular permissions inside MoneyMap are not yet synchronized.
 
 - MoneyMap MCP Edge Function is deployed and ACTIVE (version 7).
 - Current client: AppuBot; production agent identity: `appubot.ai`; the old production Muse credential has been revoked.
-- AppuBot uses standard Streamable HTTP MCP protocol `2025-06-18`; the gateway also retains the prior `2026-07-28` custom client contract.
+- AppuBot's pinned MCP SDK uses standard Streamable HTTP protocol `2025-11-25`; the gateway also retains the prior `2026-07-28` custom client contract.
 - The AppuBot Bearer credential is stored only as a SHA-256 hash in Supabase; its plaintext was issued once to the owner in the chat. Configure it only in AppuBot → Settings → Apps.
 - The AppuBot connector has not yet been added on the owner's computer. A successful live AppuBot tool call has not yet been recorded.
 - Setup instructions: [APPUBOT_MONEYMAP_SETUP_FA.md](./APPUBOT_MONEYMAP_SETUP_FA.md).
@@ -118,3 +118,8 @@ Per-Telegram-user granular permissions inside MoneyMap are not yet synchronized.
 - MoneyMap Agent Center and structured profile UI changes are merged to `main`; the main panel is at https://money-map-panel.vercel.app.
 - Farzam Bot v2 security/intake changes are merged to `main` but the live Telegram bot has not yet been deployed or tested end-to-end.
 - The gateway provides database tools and task/approval infrastructure; it is not itself an LLM or web-research engine. AppuBot's selected agent remains responsible for reasoning and external research.
+
+
+## AppuBot compatibility correction (2026-12-08)
+
+AppuBot pins `@modelcontextprotocol/sdk` 1.32.1 and defaults to protocol revision `2025-11-25`. Edge Function v8 recognizes that initialization handshake. Do not expect `Mcp-Method` or `Mcp-Name` on the 2025 protocol flow; those headers belong to the newer 2026-07-28 protocol contract.
