@@ -84,7 +84,7 @@ The repository contains matching migration files for these changes. Older histor
 - Structured-profile / Agent MVP PR #2 was merged into `main` (merge commit `44f48636c4f5eeeb21cc8c33cdf2a1c24f926c1b`).
 - AppuBot MCP compatibility was committed directly to `main` (commit `28cb7d57e202d514a51f2c9008b18ddcd04ecfa9`).
 - AppuBot setup documentation was committed to `main` (commit `3ade66ca3132bdca20b4f7cfc6f9d8217e2403c`).
-- Supabase Edge Function `moneymap-mcp` is deployed and ACTIVE at version 7.
+- Supabase Edge Function `moneymap-mcp` is deployed and ACTIVE at version 8.
 - Production panel: https://money-map-panel.vercel.app
 - QA fixtures remain isolated in `money-map-qa`; never point production AppuBot credentials at the QA workspace.
 
